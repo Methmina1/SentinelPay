@@ -1,0 +1,235 @@
+# ==========================================
+# SentinelPay - Root .gitignore
+# ==========================================
+
+# ------------------------------------------
+# Environment variables and secrets
+# ------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+
+# Private keys, certificates, and credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+credentials/
+
+# ------------------------------------------
+# Operating system files
+# ------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.Trashes/
+
+# ------------------------------------------
+# IDEs and editors
+# ------------------------------------------
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+.factorypath
+
+# ------------------------------------------
+# Java / Spring Boot / Maven
+# ------------------------------------------
+**/target/
+**/build/
+**/out/
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+replay_pid*
+
+# Maven wrapper JAR is intentionally NOT ignored.
+# Keep mvnw, mvnw.cmd, and .mvn/wrapper files tracked.
+
+# ------------------------------------------
+# Python / FastAPI / Machine Learning
+# ------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Python packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+nosetests.xml
+test-results/
+
+# Type checking and linting caches
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.ruff_cache/
+.pytype/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# ------------------------------------------
+# Machine Learning artifacts and data
+# ------------------------------------------
+# Generated models and checkpoints
+models/
+checkpoints/
+*.pkl
+*.pickle
+*.joblib
+*.onnx
+*.pt
+*.pth
+*.h5
+*.hdf5
+*.keras
+*.model
+
+# Generated datasets and large data files
+data/raw/
+data/processed/
+datasets/
+*.parquet
+*.feather
+
+# Allow small, intentionally versioned sample data.
+!data/sample/
+!data/sample/**
+
+# ------------------------------------------
+# React / TypeScript / Node.js / Vite
+# ------------------------------------------
+**/node_modules/
+**/dist/
+**/.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Package manager caches
+.npm/
+.pnpm-store/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/install-state.gz
+
+# Keep lockfiles tracked:
+# package-lock.json
+# pnpm-lock.yaml
+# yarn.lock
+
+# ------------------------------------------
+# Frontend test and coverage outputs
+# ------------------------------------------
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.nyc_output/
+
+# ------------------------------------------
+# Logs and temporary files
+# ------------------------------------------
+logs/
+*.log
+*.tmp
+*.temp
+*.bak
+*.old
+tmp/
+temp/
+
+# ------------------------------------------
+# Databases and local database storage
+# ------------------------------------------
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+
+# Local database volumes and persistent data
+postgres-data/
+pgdata/
+database-data/
+
+# ------------------------------------------
+# Docker local overrides
+# ------------------------------------------
+docker-compose.override.yml
+docker-compose.local.yml
+
+# ------------------------------------------
+# Local configuration
+# ------------------------------------------
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+application-local.properties
+application-local.yml
+application-local.yaml
+
+# ------------------------------------------
+# Generated reports and artifacts
+# ------------------------------------------
+reports/generated/
+artifacts/
+*.prof
+*.dump
+*.bak
+
+# ------------------------------------------
+# Local developer tooling
+# ------------------------------------------
+.direnv/
+.tool-versions.local
