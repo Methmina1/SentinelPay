@@ -1,0 +1,16 @@
+.git
+.idea
+.vscode
+**/target
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+.env
+.env.*
+!.env.example
+pgdata
+postgres-data
+database-data
+*.log

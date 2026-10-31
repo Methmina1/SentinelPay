@@ -1,0 +1,21 @@
+
+name: sentinelpay
+
+services:
+  app:
+    build: .
+    image: sentinelpay:local
+    container_name: sentinelpay
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sentinelpay}
+      POSTGRES_USER: ${POSTGRES_USER:-sentinelpay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env file}
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    stop_grace_period: 30s
+
+volumes:
+  postgres_data:
