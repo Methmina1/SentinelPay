@@ -1,25 +1,21 @@
 package com.sentinelpay.backend.account.entity;
 
-import com.sentinelpay.backend.account.enums.AccountType;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.UUID;
 
 @Entity
 @Table(name = "accounts")
 public class Account {
+
+    public enum AccountType {
+        CUSTOMER, SYSTEM
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -30,51 +26,61 @@ public class Account {
     private UUID ownerUserId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "account_type", nullable = false, length = 12, updatable = false)
+    @Column(
+            name = "account_type",
+            nullable = false,
+            length = 12,
+            updatable = false
+    )
     private AccountType accountType;
 
-    @Column(name = "currency_code", nullable = false, length = 3,
-            columnDefinition = "char(3)", updatable = false)
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(
+            name = "currency_code",
+            nullable = false,
+            columnDefinition = "char(3)",
+            updatable = false
+    )
     private String currencyCode;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private OffsetDateTime createdAt;
+    @CreationTimestamp
+    @Column(
+            name = "created_at",
+            nullable = false,
+            updatable = false
+    )
+    private Instant createdAt;
 
     protected Account() {
+        // Required by JPA
     }
 
-    // factories
-    public static Account customerAccount(UUID ownerUserId, String currencyCode) {
-        Objects.requireNonNull(ownerUserId, "ownerUserId");
-        Account a = new Account();
-        a.ownerUserId = ownerUserId;
-        a.accountType = AccountType.CUSTOMER;
-        a.currencyCode = normaliseCurrency(currencyCode);
-        return a;
+    private Account(
+            UUID ownerUserId,
+            AccountType accountType,
+            String currencyCode
+    ) {
+        this.ownerUserId = ownerUserId;
+        this.accountType = accountType;
+        this.currencyCode = currencyCode;
     }
 
-    public static Account systemAccount(String currencyCode) {
-        Account a = new Account();
-        a.ownerUserId = null;
-        a.accountType = AccountType.SYSTEM;
-        a.currencyCode = normaliseCurrency(currencyCode);
-        return a;
-    }
-
-    // ------------------------------------------------------------------ lifecycle
-
-    @PrePersist
-    void prePersist() {
-        if (createdAt == null) {
-            createdAt = OffsetDateTime.now(ZoneOffset.UTC);
+    public static Account customer(
+            UUID ownerUserId,
+            String currencyCode
+    ) {
+        if (ownerUserId == null) {
+            throw new IllegalArgumentException(
+                    "A customer account must have an owner"
+            );
         }
-        if (currencyCode != null) {
-            currencyCode = normaliseCurrency(currencyCode);
-        }
-        assertOwnerInvariant();
-    }
 
-    // ------------------------------------------------------------------ getters
+        return new Account(
+                ownerUserId,
+                AccountType.CUSTOMER,
+                currencyCode.toUpperCase(Locale.ROOT)
+        );
+    }
 
     public UUID getId() {
         return id;
@@ -92,42 +98,7 @@ public class Account {
         return currencyCode;
     }
 
-    public OffsetDateTime getCreatedAt() {
+    public Instant getCreatedAt() {
         return createdAt;
-    }
-
-    // helpers
-
-    private static String normaliseCurrency(String code) {
-        if (code == null || code.length() != 3) {
-            throw new IllegalArgumentException("currencyCode must be a 3-letter ISO code");
-        }
-        String upper = code.toUpperCase(Locale.ROOT);
-        if (!upper.matches("[A-Z]{3}")) {
-            throw new IllegalArgumentException("currencyCode must match ^[A-Z]{3}$: " + code);
-        }
-        return upper;
-    }
-
-    private void assertOwnerInvariant() {
-        boolean isCustomer = accountType == AccountType.CUSTOMER;
-        if (isCustomer && ownerUserId == null) {
-            throw new IllegalStateException("CUSTOMER account must have an owner");
-        }
-        if (!isCustomer && ownerUserId != null) {
-            throw new IllegalStateException("SYSTEM account must not have an owner");
-        }
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (!(o instanceof Account other)) return false;
-        return id != null && id.equals(other.id);
-    }
-
-    @Override
-    public int hashCode() {
-        return getClass().hashCode();
     }
 }
