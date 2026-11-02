@@ -20,7 +20,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("select u from User u where lower(u.email) = lower(:email)")
     Optional<User> findByEmail(@Param("email") String email);
 
-    @Query("select count(u) > u from User u where lower(u.email) = lower(:email)")
+    @Query("select count(u) from User u where lower(u.email) = lower(:email)")
     Optional<Long> countByEmail(@Param("email") String email);
 
 }
