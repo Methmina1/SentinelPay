@@ -53,6 +53,7 @@ public class AccountService {
                 .toList();
     }
 
+    // GET SPECIFIC USER ACCOUNTS
     @Transactional(readOnly = true)
     public AccountResponse getAccountForUser(UUID Id, UUID accountID) {
         if(Id == null || accountID == null) {
@@ -61,9 +62,22 @@ public class AccountService {
         return AccountResponse.from(assertOwnership(Id, accountID));
     }
 
+    // GET THE BALANCE FOR USERS
+    @Transactional(readOnly = true)
+    public BalanceResponse getBalanceForUser(
+            UUID userId,
+            UUID accountId
+    ) {
+        assertOwnership(userId, accountId);
 
-
-    // TODO: IMPLEMENT THE REST OF THE METHODS
+        return accountBalanceRepository
+                .findBalanceByAccountId(accountId)
+                .map(BalanceResponse::from)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Balance not found"
+                ));
+    }
 
     //HELPER FUNCTION
     public String normalizeCurrencyCode(String currencyCode) {
