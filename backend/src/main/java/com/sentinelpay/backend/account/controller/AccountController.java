@@ -23,7 +23,35 @@ public class AccountController {
         this.accountService = accountService;
     }
 
+    //ACCOUNT CREATION
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public AccountResponse createAccount(
+            Principal principal,
+            @RequestParam(defaultValue = "LKR") String currency) {
+        return accountService.createAccount(
+                currentUserId(principal),
+                currency
+        );
+    }
 
+    //GETTING A LIST OF ACCOUNTS BELONGS TO A SPECIFIC USER
+    @GetMapping("/me")
+    public List<AccountResponse> getMyAccounts(Principal principal) {
+        return accountService.getAccount(currentUserId(principal));
+    }
+
+    //GETTING THE ACCOUNT BELONGS TO A SPECIFIC ACCOUNT ID
+    @GetMapping("/{accountId}")
+    public AccountResponse getAccount(Principal principal, @PathVariable UUID accountId) {
+        return accountService.getAccountForUser(currentUserId(principal), accountId);
+    }
+
+    //GETTING THE BALANCE FOR EACH ACCOUNT
+    @GetMapping("/{accountId}/balance")
+    public BalanceResponse getBalance(Principal principal, @PathVariable UUID accountId) {
+        return accountService.getBalanceForUser(currentUserId(principal), accountId);
+    }
 
     // HELPER FUNCTIONS
     private UUID currentUserId(Principal principal){
