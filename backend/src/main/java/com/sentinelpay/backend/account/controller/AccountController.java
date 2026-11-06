@@ -3,8 +3,6 @@ package com.sentinelpay.backend.account.controller;
 import com.sentinelpay.backend.account.dto.AccountResponse;
 import com.sentinelpay.backend.account.dto.BalanceResponse;
 import com.sentinelpay.backend.account.service.AccountService;
-
-import com.sentinelpay.backend.account.service.AccountService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
