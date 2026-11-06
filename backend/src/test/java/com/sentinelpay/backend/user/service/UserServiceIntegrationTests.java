@@ -1,7 +1,6 @@
 package com.sentinelpay.backend.user.service;
 
 import com.sentinelpay.backend.PostgresIntegrationTestSupport;
-import com.sentinelpay.backend.TestPasswordEncoderConfiguration;
 import com.sentinelpay.backend.user.entity.User;
 import com.sentinelpay.backend.user.enums.UserRole;
 import com.sentinelpay.backend.user.enums.UserStatus;
@@ -10,7 +9,6 @@ import org.apache.coyote.BadRequestException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -23,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
-@Import(TestPasswordEncoderConfiguration.class)
 class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
 
     @Autowired

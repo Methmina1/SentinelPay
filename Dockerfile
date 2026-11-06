@@ -13,6 +13,7 @@ RUN npm run build
 
 FROM postgres:17-alpine
 RUN apk add --no-cache openjdk21-jre-headless nginx
+COPY backend/SQL/SentinelPay_Database_Schema.sql /docker-entrypoint-initdb.d/01-schema.sql
 COPY --from=backend-build /build/backend/target/*.jar /opt/sentinelpay/backend.jar
 COPY --from=frontend-build /build/frontend/dist/ /usr/share/nginx/html/
 COPY docker/nginx.conf /etc/nginx/http.d/default.conf
