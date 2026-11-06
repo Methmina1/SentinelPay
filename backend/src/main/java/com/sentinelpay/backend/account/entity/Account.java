@@ -78,8 +78,23 @@ public class Account {
         return new Account(
                 ownerUserId,
                 AccountType.CUSTOMER,
-                currencyCode.toUpperCase(Locale.ROOT)
+                normalizeCurrencyCode(currencyCode)
         );
+    }
+
+    public static Account system(String currencyCode) {
+        return new Account(null, AccountType.SYSTEM, normalizeCurrencyCode(currencyCode));
+    }
+
+    private static String normalizeCurrencyCode(String currencyCode) {
+        if (currencyCode == null) {
+            throw new IllegalArgumentException("Currency code is required");
+        }
+        String normalized = currencyCode.toUpperCase(Locale.ROOT);
+        if (!normalized.matches("[A-Z]{3}")) {
+            throw new IllegalArgumentException("Currency code must be three letters");
+        }
+        return normalized;
     }
 
     public UUID getId() {

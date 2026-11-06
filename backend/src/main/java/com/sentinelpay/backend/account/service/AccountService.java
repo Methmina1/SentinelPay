@@ -86,7 +86,7 @@ public class AccountService {
         }
         String currency = currencyCode.trim().toUpperCase(Locale.ROOT);
 
-        if(!currencyCode.matches("[A-Z]{3}")){
+        if(!currency.matches("[A-Z]{3}")){
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid currency code");
         }
         return currency;

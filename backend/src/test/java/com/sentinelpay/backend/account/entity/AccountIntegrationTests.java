@@ -2,7 +2,6 @@ package com.sentinelpay.backend.account.entity;
 
 import com.sentinelpay.backend.PostgresIntegrationTestSupport;
 import com.sentinelpay.backend.TestPasswordEncoderConfiguration;
-import com.sentinelpay.backend.account.enums.AccountType;
 import com.sentinelpay.backend.user.entity.User;
 import com.sentinelpay.backend.user.service.UserService;
 import jakarta.persistence.EntityManager;
@@ -36,7 +35,7 @@ class AccountIntegrationTests extends PostgresIntegrationTestSupport {
     @Test
     void customerAccountPersistsWithOwnerNormalizedCurrencyAndCreationTime() throws BadRequestException {
         User owner = createOwner();
-        Account account = Account.customerAccount(owner.getId(), "usd");
+        Account account = Account.customer(owner.getId(), "usd");
 
         entityManager.persist(account);
         entityManager.flush();
@@ -46,14 +45,14 @@ class AccountIntegrationTests extends PostgresIntegrationTestSupport {
         Account persisted = entityManager.find(Account.class, accountId);
         assertNotNull(persisted);
         assertEquals(owner.getId(), persisted.getOwnerUserId());
-        assertEquals(AccountType.CUSTOMER, persisted.getAccountType());
+        assertEquals(Account.AccountType.CUSTOMER, persisted.getAccountType());
         assertEquals("USD", persisted.getCurrencyCode());
         assertNotNull(persisted.getCreatedAt());
     }
 
     @Test
     void systemAccountPersistsWithoutOwner() {
-        Account account = Account.systemAccount("eur");
+        Account account = Account.system("eur");
 
         entityManager.persist(account);
         entityManager.flush();
@@ -63,7 +62,7 @@ class AccountIntegrationTests extends PostgresIntegrationTestSupport {
         Account persisted = entityManager.find(Account.class, accountId);
         assertNotNull(persisted);
         assertNull(persisted.getOwnerUserId());
-        assertEquals(AccountType.SYSTEM, persisted.getAccountType());
+        assertEquals(Account.AccountType.SYSTEM, persisted.getAccountType());
         assertEquals("EUR", persisted.getCurrencyCode());
         assertNotNull(persisted.getCreatedAt());
     }
@@ -72,20 +71,20 @@ class AccountIntegrationTests extends PostgresIntegrationTestSupport {
     void factoriesRejectMissingOwnerAndInvalidCurrency() {
         UUID ownerId = UUID.randomUUID();
 
-        assertThrows(NullPointerException.class, () -> Account.customerAccount(null, "USD"));
-        assertThrows(IllegalArgumentException.class, () -> Account.customerAccount(ownerId, null));
-        assertThrows(IllegalArgumentException.class, () -> Account.systemAccount("US"));
-        assertThrows(IllegalArgumentException.class, () -> Account.systemAccount("U1D"));
-        assertThrows(IllegalArgumentException.class, () -> Account.systemAccount("usd "));
+        assertThrows(IllegalArgumentException.class, () -> Account.customer(null, "USD"));
+        assertThrows(IllegalArgumentException.class, () -> Account.customer(ownerId, null));
+        assertThrows(IllegalArgumentException.class, () -> Account.system("US"));
+        assertThrows(IllegalArgumentException.class, () -> Account.system("U1D"));
+        assertThrows(IllegalArgumentException.class, () -> Account.system("usd "));
     }
 
     @Test
     void databaseRejectsDuplicateCustomerCurrencyForSameOwner() throws BadRequestException {
         UUID ownerId = createOwner().getId();
-        entityManager.persist(Account.customerAccount(ownerId, "USD"));
+        entityManager.persist(Account.customer(ownerId, "USD"));
         entityManager.flush();
 
-        entityManager.persist(Account.customerAccount(ownerId, "usd"));
+        entityManager.persist(Account.customer(ownerId, "usd"));
 
         assertThrows(PersistenceException.class, entityManager::flush);
     }
@@ -95,15 +94,15 @@ class AccountIntegrationTests extends PostgresIntegrationTestSupport {
         UUID firstOwnerId = createOwner().getId();
         UUID secondOwnerId = createOwner().getId();
 
-        entityManager.persist(Account.customerAccount(firstOwnerId, "LKR"));
-        entityManager.persist(Account.customerAccount(secondOwnerId, "LKR"));
+        entityManager.persist(Account.customer(firstOwnerId, "LKR"));
+        entityManager.persist(Account.customer(secondOwnerId, "LKR"));
         entityManager.flush();
     }
 
     @Test
     void databaseRejectsDuplicateSystemCurrency() {
         // The schema seeds one LKR system account.
-        entityManager.persist(Account.systemAccount("LKR"));
+        entityManager.persist(Account.system("LKR"));
 
         assertThrows(PersistenceException.class, entityManager::flush);
     }
