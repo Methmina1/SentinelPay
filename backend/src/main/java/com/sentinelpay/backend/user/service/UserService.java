@@ -3,27 +3,22 @@ package com.sentinelpay.backend.user.service;
 import com.sentinelpay.backend.user.entity.User;
 import com.sentinelpay.backend.user.enums.UserRole;
 import com.sentinelpay.backend.user.enums.UserStatus;
-// TODO: NEED TO IMPLEMENT THESE CLASSES
-//import com.sentinelpay.backend.user.exception.EmailAlreadyUsedException;
-//import com.sentinelpay.backend.user.exception.UserNotFoundException;
 import com.sentinelpay.backend.user.repository.UserRepository;
-import org.apache.coyote.BadRequestException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Locale;
 import java.util.UUID;
 
 @Service
-public class UserService{
+public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
@@ -31,25 +26,30 @@ public class UserService{
     }
 
     @Transactional(readOnly = true)
-    public User getUserById(UUID id){
-        return userRepository.findById(id).orElseThrow(() -> new UsernameNotFoundException(id.toString()));
+    public User getUserById(UUID id) {
+        if (id == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User ID is required");
+        }
+        return userRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }
 
     @Transactional(readOnly = true)
-    public User getUserByEmail(String email){
+    public User getUserByEmail(String email) {
         String normalizedEmail = normalizeEmail(email);
-        return userRepository.findByEmail(normalizedEmail).orElseThrow(() -> new UsernameNotFoundException(normalizedEmail));
+        return userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }
 
     @Transactional
-    public User createUser(String email, String rawPassword) throws BadRequestException {
+    public User createUser(String email, String rawPassword) {
         String normalizedEmail = normalizeEmail(email);
 
-        if(rawPassword == null || rawPassword.isEmpty()){
-            throw new BadRequestException("Password cannot be empty");
+        if (rawPassword == null || rawPassword.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password cannot be empty");
         }
-        if(userRepository.findByEmail(normalizedEmail).isPresent()){
-            throw new BadRequestException("Email already exists");
+        if (userRepository.findByEmail(normalizedEmail).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists");
         }
 
         User user = new User();
@@ -58,26 +58,31 @@ public class UserService{
         user.setRole(UserRole.CUSTOMER);
         user.setStatus(UserStatus.ACTIVE);
 
-        return userRepository.save(user);
+        try {
+            return userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            // Handles concurrent registrations that pass the existence check.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists", ex);
+        }
     }
 
     @Transactional
-    public void disableUser(UUID id){
-        User user = userRepository.findById(id).orElseThrow(() -> new UsernameNotFoundException(id.toString()));
-        if(user.getStatus().equals(UserStatus.DISABLED)){
+    public void disableUser(UUID id) {
+        User user = getUserById(id);
+        if (user.getStatus() == UserStatus.DISABLED) {
             return;
         }
         user.setStatus(UserStatus.DISABLED);
     }
 
-    //helper function
-    public static String normalizeEmail(String email){
-        if(email == null){
-            throw new IllegalArgumentException("Email cannot be null");
+    // helper function
+    public static String normalizeEmail(String email) {
+        if (email == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email cannot be null");
         }
         String trimmed = email.trim().toLowerCase(Locale.ROOT);
-        if(trimmed.isEmpty()){
-            throw new IllegalArgumentException("Email cannot be empty");
+        if (trimmed.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email cannot be empty");
         }
         return trimmed;
     }

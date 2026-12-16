@@ -90,7 +90,7 @@ public class Account {
         if (currencyCode == null) {
             throw new IllegalArgumentException("Currency code is required");
         }
-        String normalized = currencyCode.toUpperCase(Locale.ROOT);
+        String normalized = currencyCode.trim().toUpperCase(Locale.ROOT);
         if (!normalized.matches("[A-Z]{3}")) {
             throw new IllegalArgumentException("Currency code must be three letters");
         }

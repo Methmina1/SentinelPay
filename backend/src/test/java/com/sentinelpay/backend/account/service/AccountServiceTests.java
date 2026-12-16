@@ -74,10 +74,10 @@ class AccountServiceTests {
     }
 
     @Test
-    void createAccountRejectsDuplicateCurrencyWithoutSaving() {
+        void createAccountRejectsDuplicateCurrencyWithoutSaving() {
         when(accountRepository.existsByOwnerUserIdAndCurrencyCode(USER_ID, "USD")).thenReturn(true);
 
-        assertStatus(HttpStatus.BAD_REQUEST, () -> service.createAccount(USER_ID, "USD"));
+        assertStatus(HttpStatus.CONFLICT, () -> service.createAccount(USER_ID, "USD"));
 
         verify(accountRepository, never()).saveAndFlush(any(Account.class));
     }
@@ -105,7 +105,7 @@ class AccountServiceTests {
                 .thenReturn(Optional.of(owned), Optional.empty());
 
         assertEquals(ACCOUNT_ID, service.getAccountForUser(USER_ID, ACCOUNT_ID).id());
-        assertStatus(HttpStatus.BAD_REQUEST, () -> service.getAccountForUser(USER_ID, ACCOUNT_ID));
+        assertStatus(HttpStatus.NOT_FOUND, () -> service.getAccountForUser(USER_ID, ACCOUNT_ID));
         assertStatus(HttpStatus.BAD_REQUEST, () -> service.getAccountForUser(null, ACCOUNT_ID));
         assertStatus(HttpStatus.BAD_REQUEST, () -> service.getAccountForUser(USER_ID, null));
     }
@@ -134,8 +134,8 @@ class AccountServiceTests {
     }
 
     @Test
-    void getBalanceForUserRejectsUnownedAccountWithoutReadingBalance() {
-        assertStatus(HttpStatus.BAD_REQUEST, () -> service.getBalanceForUser(USER_ID, ACCOUNT_ID));
+        void getBalanceForUserRejectsUnownedAccountWithoutReadingBalance() {
+        assertStatus(HttpStatus.NOT_FOUND, () -> service.getBalanceForUser(USER_ID, ACCOUNT_ID));
         verifyNoInteractions(balanceRepository);
     }
 

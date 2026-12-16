@@ -1,7 +1,6 @@
 package com.sentinelpay.backend.account.entity;
 
 import com.sentinelpay.backend.PostgresIntegrationTestSupport;
-import com.sentinelpay.backend.TestPasswordEncoderConfiguration;
 import com.sentinelpay.backend.user.entity.User;
 import com.sentinelpay.backend.user.service.UserService;
 import jakarta.persistence.EntityManager;
@@ -11,7 +10,6 @@ import org.apache.coyote.BadRequestException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
@@ -22,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
-@Import(TestPasswordEncoderConfiguration.class)
 @Transactional
 class AccountIntegrationTests extends PostgresIntegrationTestSupport {
 
@@ -75,7 +72,8 @@ class AccountIntegrationTests extends PostgresIntegrationTestSupport {
         assertThrows(IllegalArgumentException.class, () -> Account.customer(ownerId, null));
         assertThrows(IllegalArgumentException.class, () -> Account.system("US"));
         assertThrows(IllegalArgumentException.class, () -> Account.system("U1D"));
-        assertThrows(IllegalArgumentException.class, () -> Account.system("usd "));
+        // Surrounding whitespace is normalized (trim + uppercase) consistently with the service.
+        assertEquals("USD", Account.system(" usd ").getCurrencyCode());
     }
 
     @Test
