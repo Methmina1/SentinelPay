@@ -17,3 +17,15 @@ Use `docker compose logs -f app` to inspect startup and `docker compose down` to
 The PostgreSQL user and password are created when the volume is first initialized. Changing those values in `.env` later does not update the existing database user.
 
 The Python `ai-service` currently contains a placeholder command and is not started by this image. Once it has an API server, it can be integrated into the same container if that is still desired.
+
+## CI (GitHub Actions)
+
+Pull requests targeting `main` (and pushes to `main`) run `.github/workflows/ci.yml` with these checks:
+
+- **Backend**: `./mvnw verify` (unit + Testcontainers/PostgreSQL integration tests) and a JaCoCo coverage report artifact.
+- **Frontend**: `npm ci`, `npm run lint`, `npm run build` (TypeScript type-check + build), and `npm audit --audit-level=high`.
+- **AI service**: `python -m compileall`, `ruff check`/`ruff format --check`, and `pytest`.
+- **Security/repo checks**: dependency review (PRs), Gitleaks secret scan, CodeQL (Java/JS-TS/Python), ShellCheck (`docker/start.sh`), Hadolint (`Dockerfile`).
+- **Container smoke**: builds the image, Trivy HIGH/CRITICAL vulnerability scan, then boots the image and verifies `/`, `/actuator/health`, and that `/api/v1/accounts/me` returns `401`.
+
+Enable branch protection on `main` and require the CI jobs you care about to pass before merge.
