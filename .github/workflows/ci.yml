@@ -109,9 +109,11 @@ jobs:
     name: Dependency review (PR)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
+    # Requires repository "Dependency graph" (and Dependency review) to be enabled in GitHub settings.
+    continue-on-error: true
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
       - name: Dependency review
@@ -122,6 +124,9 @@ jobs:
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -130,6 +135,7 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
 
   shell-docker-lint:
     name: Shell and Dockerfile lint

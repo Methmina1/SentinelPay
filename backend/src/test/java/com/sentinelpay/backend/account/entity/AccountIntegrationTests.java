@@ -72,7 +72,8 @@ class AccountIntegrationTests extends PostgresIntegrationTestSupport {
         assertThrows(IllegalArgumentException.class, () -> Account.customer(ownerId, null));
         assertThrows(IllegalArgumentException.class, () -> Account.system("US"));
         assertThrows(IllegalArgumentException.class, () -> Account.system("U1D"));
-        assertThrows(IllegalArgumentException.class, () -> Account.system("usd "));
+        // Surrounding whitespace is normalized (trim + uppercase) consistently with the service.
+        assertEquals("USD", Account.system(" usd ").getCurrencyCode());
     }
 
     @Test
