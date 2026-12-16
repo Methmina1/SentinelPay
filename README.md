@@ -1,7 +1,4 @@
 # SentinelPay
-<<<<<<< HEAD
-An Intelligent Financial Fraud Detection &amp; Security Platform
-=======
 
 **An educational FinTech platform for transaction processing, fraud detection, and financial application security.**
 
@@ -197,4 +194,3 @@ The project is being developed incrementally. Features described above represent
 ## License
 
 A license will be added once the project's distribution and reuse terms have been selected.
->>>>>>> a7997e0 (First Commit. Project Initialization)

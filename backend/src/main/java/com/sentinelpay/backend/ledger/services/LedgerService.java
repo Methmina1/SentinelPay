@@ -1,5 +1,5 @@
 
-package com.sentinelpay.backend.ledger.service;
+package com.sentinelpay.backend.ledger.services;
 
 import com.sentinelpay.backend.ledger.dto.LedgerEntryResponse;
 import com.sentinelpay.backend.ledger.entity.LedgerEntry;

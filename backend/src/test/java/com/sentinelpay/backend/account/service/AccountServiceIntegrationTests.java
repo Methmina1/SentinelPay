@@ -47,10 +47,8 @@ class AccountServiceIntegrationTests extends PostgresIntegrationTestSupport {
         assertEquals(0, balance.reservedMinor());
         assertEquals(0, balance.availableMinor());
 
-        assertStatus(HttpStatus.BAD_REQUEST,
-                () -> accountService.getAccountForUser(other.getId(), usd.id()));
-        assertStatus(HttpStatus.BAD_REQUEST,
-                () -> accountService.getBalanceForUser(other.getId(), usd.id()));
+        assertStatus(HttpStatus.NOT_FOUND, () -> accountService.getAccountForUser(other.getId(), usd.id()));
+        assertStatus(HttpStatus.NOT_FOUND, () -> accountService.getBalanceForUser(other.getId(), usd.id()));
     }
 
     @Test
@@ -58,8 +56,7 @@ class AccountServiceIntegrationTests extends PostgresIntegrationTestSupport {
         UUID ownerId = createUser().getId();
         accountService.createAccount(ownerId, "LKR");
 
-        assertStatus(HttpStatus.BAD_REQUEST,
-                () -> accountService.createAccount(ownerId, " lkr "));
+        assertStatus(HttpStatus.CONFLICT, () -> accountService.createAccount(ownerId, " lkr "));
         assertEquals(1, accountService.getAccount(ownerId).size());
     }
 

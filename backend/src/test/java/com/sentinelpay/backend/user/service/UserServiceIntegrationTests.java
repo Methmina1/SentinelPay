@@ -5,12 +5,12 @@ import com.sentinelpay.backend.user.entity.User;
 import com.sentinelpay.backend.user.enums.UserRole;
 import com.sentinelpay.backend.user.enums.UserStatus;
 import com.sentinelpay.backend.user.repository.UserRepository;
-import org.apache.coyote.BadRequestException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -33,7 +33,7 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
     private PasswordEncoder passwordEncoder;
 
     @Test
-    void createUserPersistsNormalizedEmailEncodedPasswordAndDefaults() throws BadRequestException {
+    void createUserPersistsNormalizedEmailEncodedPasswordAndDefaults() {
         String email = uniqueEmail();
         String rawPassword = "CorrectHorseBatteryStaple!";
 
@@ -48,12 +48,12 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
     }
 
     @Test
-    void createUserRejectsExistingEmailRegardlessOfCase() throws BadRequestException {
+    void createUserRejectsExistingEmailRegardlessOfCase() {
         String email = uniqueEmail();
         userService.createUser(email, "first-password");
         long countBefore = userRepository.count();
 
-        assertThrows(BadRequestException.class,
+        assertStatus(HttpStatus.CONFLICT,
                 () -> userService.createUser(email.toUpperCase(), "second-password"));
 
         assertEquals(countBefore, userRepository.count());
@@ -63,14 +63,14 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
     void createUserRejectsEmptyPasswordWithoutSaving() {
         String email = uniqueEmail();
 
-        assertThrows(BadRequestException.class, () -> userService.createUser(email, ""));
-        assertThrows(BadRequestException.class, () -> userService.createUser(email, null));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> userService.createUser(email, ""));
+        assertStatus(HttpStatus.BAD_REQUEST, () -> userService.createUser(email, null));
 
         assertFalse(userRepository.findByEmail(email).isPresent());
     }
 
     @Test
-    void findUserByIdAndNormalizedEmail() throws BadRequestException {
+    void findUserByIdAndNormalizedEmail() {
         String email = uniqueEmail();
         User created = userService.createUser(email, "password");
 
@@ -79,13 +79,13 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
     }
 
     @Test
-    void missingUsersRaiseUsernameNotFoundException() {
-        assertThrows(UsernameNotFoundException.class, () -> userService.getUserById(UUID.randomUUID()));
-        assertThrows(UsernameNotFoundException.class, () -> userService.getUserByEmail(uniqueEmail()));
+    void missingUsersRaiseNotFound() {
+        assertStatus(HttpStatus.NOT_FOUND, () -> userService.getUserById(UUID.randomUUID()));
+        assertStatus(HttpStatus.NOT_FOUND, () -> userService.getUserByEmail(uniqueEmail()));
     }
 
     @Test
-    void disableUserPersistsStatusAndIsIdempotent() throws BadRequestException {
+    void disableUserPersistsStatusAndIsIdempotent() {
         User created = userService.createUser(uniqueEmail(), "password");
 
         userService.disableUser(created.getId());
@@ -97,11 +97,14 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
 
     @Test
     void disableUserRejectsMissingId() {
-        assertThrows(UsernameNotFoundException.class, () -> userService.disableUser(UUID.randomUUID()));
+        assertStatus(HttpStatus.NOT_FOUND, () -> userService.disableUser(UUID.randomUUID()));
     }
 
     private static String uniqueEmail() {
         return "user-" + UUID.randomUUID() + "@example.com";
     }
 
+    private static void assertStatus(HttpStatus expected, org.junit.jupiter.api.function.Executable action) {
+        assertEquals(expected, assertThrows(ResponseStatusException.class, action).getStatusCode());
+    }
 }

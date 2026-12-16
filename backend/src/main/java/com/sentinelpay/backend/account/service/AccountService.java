@@ -6,6 +6,7 @@ import com.sentinelpay.backend.account.repository.AccountBalanceRepository;
 import com.sentinelpay.backend.account.dto.BalanceResponse;
 import com.sentinelpay.backend.account.dto.AccountResponse;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,8 +19,8 @@ import java.util.UUID;
 @Service
 public class AccountService {
 
-    private AccountRepository accountRepository;
-    private AccountBalanceRepository accountBalanceRepository;
+    private final AccountRepository accountRepository;
+    private final AccountBalanceRepository accountBalanceRepository;
 
     public AccountService(
             AccountRepository accountRepository,
@@ -29,25 +30,33 @@ public class AccountService {
     }
 
     // NEW ACCOUNT CREATION
-    public AccountResponse createAccount(UUID Id, String currencyCode) {
-        if(Id == null) {
+    @Transactional
+    public AccountResponse createAccount(UUID id, String currencyCode) {
+        if (id == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User ID is Required");
         }
         String normalizedCurrencyCode = normalizeCurrencyCode(currencyCode);
-        if(accountRepository.existsByOwnerUserIdAndCurrencyCode(Id, normalizedCurrencyCode)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An account is already registered to this ID with the Currency: " + normalizedCurrencyCode);
+        if (accountRepository.existsByOwnerUserIdAndCurrencyCode(id, normalizedCurrencyCode)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "An account is already registered to this ID with the Currency: " + normalizedCurrencyCode);
         }
-        Account save = accountRepository.saveAndFlush(Account.customer(Id, normalizedCurrencyCode));
-        return AccountResponse.from(save);
+        try {
+            Account save = accountRepository.saveAndFlush(Account.customer(id, normalizedCurrencyCode));
+            return AccountResponse.from(save);
+        } catch (DataIntegrityViolationException ex) {
+            // Handles concurrent create requests that pass the existence check.
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "An account is already registered to this ID with the Currency: " + normalizedCurrencyCode, ex);
+        }
     }
 
     // SEARCHING ACCOUNTS BELONGS TO A SPECIFIC USER ID
     @Transactional(readOnly = true)
-    public List<AccountResponse> getAccount(UUID Id) {
-        if(Id == null) {
+    public List<AccountResponse> getAccount(UUID id) {
+        if (id == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User ID is Required");
         }
-        return accountRepository.findByOwnerUserIdOrderByCreatedAtDesc(Id)
+        return accountRepository.findByOwnerUserIdOrderByCreatedAtDesc(id)
                 .stream()
                 .map(AccountResponse::from)
                 .toList();
@@ -55,11 +64,11 @@ public class AccountService {
 
     // GET SPECIFIC USER ACCOUNTS
     @Transactional(readOnly = true)
-    public AccountResponse getAccountForUser(UUID Id, UUID accountID) {
-        if(Id == null || accountID == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User ID is Required");
+    public AccountResponse getAccountForUser(UUID id, UUID accountId) {
+        if (id == null || accountId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User ID and Account ID are Required");
         }
-        return AccountResponse.from(assertOwnership(Id, accountID));
+        return AccountResponse.from(assertOwnership(id, accountId));
     }
 
     // GET THE BALANCE FOR USERS
@@ -81,24 +90,24 @@ public class AccountService {
 
     //HELPER FUNCTION
     public String normalizeCurrencyCode(String currencyCode) {
-        if(currencyCode == null){
-            throw new  ResponseStatusException(HttpStatus.BAD_REQUEST, "currencyCode is null");
+        if (currencyCode == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "currencyCode is required");
         }
         String currency = currencyCode.trim().toUpperCase(Locale.ROOT);
 
-        if(!currency.matches("[A-Z]{3}")){
+        if (!currency.matches("[A-Z]{3}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid currency code");
         }
         return currency;
     }
 
     @Transactional(readOnly = true)
-    public Account assertOwnership(UUID Id, UUID accountId) {
-        if(Id == null || accountId == null) {
+    public Account assertOwnership(UUID id, UUID accountId) {
+        if (id == null || accountId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User ID and Account ID are Required");
         }
-        return accountRepository.findByIdAndOwnerUserId(accountId, Id)
-                .orElseThrow(() -> new  ResponseStatusException(HttpStatus.BAD_REQUEST, "Account not found"));
+        return accountRepository.findByIdAndOwnerUserId(accountId, id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
     }
 
 }

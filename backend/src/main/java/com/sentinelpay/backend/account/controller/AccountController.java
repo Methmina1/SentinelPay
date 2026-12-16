@@ -4,13 +4,16 @@ import com.sentinelpay.backend.account.dto.AccountResponse;
 import com.sentinelpay.backend.account.dto.BalanceResponse;
 import com.sentinelpay.backend.account.service.AccountService;
 import org.springframework.http.HttpStatus;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import jakarta.validation.constraints.Pattern;
 
 import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
+@Validated
 @RestController
 @RequestMapping("api/v1/accounts")
 public class AccountController {
@@ -26,7 +29,9 @@ public class AccountController {
     @ResponseStatus(HttpStatus.CREATED)
     public AccountResponse createAccount(
             Principal principal,
-            @RequestParam(defaultValue = "LKR") String currency) {
+            @RequestParam(defaultValue = "LKR")
+            @Pattern(regexp = "^[A-Za-z]{3}$", message = "currency must be a 3-letter ISO code")
+            String currency) {
         return accountService.createAccount(
                 currentUserId(principal),
                 currency
