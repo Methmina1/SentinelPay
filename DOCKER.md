@@ -24,8 +24,9 @@ Pull requests targeting `main` (and pushes to `main`) run `.github/workflows/ci.
 
 - **Backend**: `./mvnw verify` (unit + Testcontainers/PostgreSQL integration tests) and a JaCoCo coverage report artifact.
 - **Frontend**: `npm ci`, `npm run lint`, `npm run build` (TypeScript type-check + build), and `npm audit --audit-level=high`.
-- **AI service**: `python -m compileall`, `ruff check`/`ruff format --check`, and `pytest`.
-- **Security/repo checks**: dependency review (PRs), Gitleaks secret scan, CodeQL (Java/JS-TS/Python), ShellCheck (`docker/start.sh`), Hadolint (`Dockerfile`).
+- **Security/repo checks**: dependency review (PRs), Gitleaks secret scan, CodeQL (Java/JS-TS), ShellCheck (`docker/start.sh`), Hadolint (`Dockerfile`).
 - **Container smoke**: builds the image, Trivy HIGH/CRITICAL vulnerability scan, then boots the image and verifies `/`, `/actuator/health`, and that `/api/v1/accounts/me` returns `401`.
+
+Note: the `ai-service` is a placeholder (not started by the container image yet), so AI-specific CI tests are intentionally not configured.
 
 Enable branch protection on `main` and require the CI jobs you care about to pass before merge.
