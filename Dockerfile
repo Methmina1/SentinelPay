@@ -11,9 +11,13 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+FROM golang:1.26-alpine AS gosu-build
+RUN CGO_ENABLED=0 go install -trimpath -ldflags="-s -w" github.com/tianon/gosu@ac5dd1d74ca5
+
 FROM postgres:17-alpine
 # hadolint ignore=DL3018
 RUN apk add --no-cache openjdk21-jre-headless nginx
+COPY --from=gosu-build /go/bin/gosu /usr/local/bin/gosu
 COPY backend/SQL/SentinelPay_Database_Schema.sql /docker-entrypoint-initdb.d/01-schema.sql
 COPY --from=backend-build /build/backend/target/*.jar /opt/sentinelpay/backend.jar
 COPY --from=frontend-build /build/frontend/dist/ /usr/share/nginx/html/
