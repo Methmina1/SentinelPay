@@ -2,7 +2,9 @@ FROM maven:3.9-eclipse-temurin-21-alpine AS backend-build
 WORKDIR /build/backend
 COPY backend/pom.xml ./
 COPY backend/src ./src
-RUN mvn -B -ntp -DskipTests package
+RUN apk add --no-cache ca-certificates \
+    && update-ca-certificates \
+    && mvn -B -ntp -DskipTests package
 
 FROM node:22-alpine AS frontend-build
 WORKDIR /build/frontend
@@ -16,7 +18,8 @@ RUN CGO_ENABLED=0 go install -trimpath -ldflags="-s -w" github.com/tianon/gosu@a
 
 FROM eclipse-temurin:21-jre-alpine
 # hadolint ignore=DL3018
-RUN apk add --no-cache nginx
+RUN apk upgrade --no-cache \
+    && apk add --no-cache nginx
 COPY --from=gosu-build /go/bin/gosu /usr/local/bin/gosu
 COPY --from=backend-build /build/backend/target/*.jar /opt/sentinelpay/backend.jar
 COPY --from=frontend-build /build/frontend/dist/ /usr/share/nginx/html/
