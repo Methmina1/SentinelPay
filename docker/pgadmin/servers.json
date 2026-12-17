@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "SentinelPay PostgreSQL",
+      "Group": "Servers",
+      "Host": "db",
+      "Port": 5432,
+      "MaintenanceDB": "sentinelpay",
+      "Username": "sentinelpay",
+      "SSLMode": "prefer"
+    }
+  }
+}

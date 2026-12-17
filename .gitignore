@@ -11,6 +11,14 @@
 !.env.*.example
 !.env.template
 
+# Local pgAdmin state
+docker/pgadmin/data/
+
+# AI service local runtime state
+ai-service/.venv/
+ai-service/__pycache__/
+ai-service/.pytest_cache/
+
 # Private keys, certificates, and credentials
 *.pem
 *.key

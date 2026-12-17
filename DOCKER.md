@@ -1,22 +1,50 @@
-# Run SentinelPay in one Docker image
+# Run SentinelPay with Docker Compose
 
-The root `Dockerfile` builds the Spring Boot backend and React frontend, then packages them with PostgreSQL and Nginx in one image. `docker-compose.yml` starts one container and keeps PostgreSQL data in a named volume.
+The root `docker-compose.yml` runs the full local stack:
 
-1. Copy `.env.example` to `.env` and set a password in `POSTGRES_PASSWORD`.
-2. Run `docker compose up --build -d` from the repository root.
-3. Open `http://localhost:8080` (or the port set in `APP_PORT`).
+- **db**: standalone `postgres:17`, initialized with `backend/SQL/SentinelPay_Database_Schema.sql`.
+- **pgadmin**: pinned `dpage/pgadmin4:9.9`, preconfigured with a `SentinelPay PostgreSQL` server entry pointing at `db:5432`. The entry uses the default `sentinelpay` database/user; update `docker/pgadmin/servers.json` if you change them.
+- **app**: Spring Boot backend plus React frontend served through Nginx. The backend connects to `db` using `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`.
+- **ai**: Python FastAPI service with a health endpoint. It is a placeholder for the planned fraud/risk API; no fraud scores are produced yet.
 
-The frontend is served at `/`. Requests under `/api/` and `/actuator/` are forwarded to Spring Boot on port 8080 inside the container. PostgreSQL uses port 5432 inside the container and is not published to the host. To access it manually, run:
+## Setup
+
+1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `PGADMIN_PASSWORD`.
+2. Run from the repository root:
+   ```sh
+   docker compose up --build -d
+   ```
+3. Open the application at `http://localhost:8080` (or `APP_PORT`).
+4. Open pgAdmin at `http://localhost:5050` (or `PGADMIN_PORT`) and log in with `PGADMIN_EMAIL` / `PGADMIN_PASSWORD`. The SentinelPay server entry is imported from `docker/pgadmin/servers.json`; enter the `POSTGRES_PASSWORD` when prompted. Use a regular email domain for `PGADMIN_EMAIL`—pgAdmin rejects reserved domains such as `.local`.
+5. Check the AI service at `http://localhost:8000/health` (or `AI_PORT`).
+
+PostgreSQL is published on the host as `${POSTGRES_PORT:-5432}` for tools such as `psql`. Inside the Compose network the hostname is `db` and the port is always `5432`.
+
+## Useful commands
 
 ```sh
-docker compose exec app sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+# Service status
+docker compose ps
+
+# Logs
+docker compose logs -f app
+docker compose logs -f db
+docker compose logs -f pgadmin
+docker compose logs -f ai
+
+# Database shell
+docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+
+# Stop (keeps data)
+docker compose down
+
+# Stop and delete database data (pgAdmin state is stored under docker/pgadmin/data)
+docker compose down -v
 ```
 
-Use `docker compose logs -f app` to inspect startup and `docker compose down` to stop the container. The database volume survives `docker compose down`; `docker compose down -v` removes the database data.
+The database volume survives `docker compose down`; `docker compose down -v` removes the database data. pgAdmin state is stored locally in `docker/pgadmin/data` (gitignored) and is removed only if you delete that folder. The schema is applied only when the PostgreSQL volume is first initialized. Changing credentials in `.env` later does not update an existing database user.
 
-The PostgreSQL user and password are created when the volume is first initialized. Changing those values in `.env` later does not update the existing database user.
-
-The Python `ai-service` currently contains a placeholder command and is not started by this image. Once it has an API server, it can be integrated into the same container if that is still desired.
+Local runtime artifacts are excluded from Git and Docker build contexts via `.gitignore`, `.dockerignore`, and `ai-service/.dockerignore`. In particular, `.env`, `docker/pgadmin/data/`, Python virtual environments, caches, `target/`, and `node_modules/` are not committed or sent to the builder.
 
 ## CI (GitHub Actions)
 
@@ -25,8 +53,8 @@ Pull requests targeting `main` (and pushes to `main`) run `.github/workflows/ci.
 - **Backend**: `./mvnw verify` (unit + Testcontainers/PostgreSQL integration tests) and a JaCoCo coverage report artifact.
 - **Frontend**: `npm ci`, `npm run lint`, `npm run build` (TypeScript type-check + build), and `npm audit --audit-level=high`.
 - **Security/repo checks**: dependency review (PRs), Gitleaks secret scan, CodeQL (Java/JS-TS), ShellCheck (`docker/start.sh`), Hadolint (`Dockerfile`).
-- **Container smoke**: builds the image, Trivy HIGH/CRITICAL vulnerability scan, then boots the image and verifies `/`, `/actuator/health`, and that `/api/v1/accounts/me` returns `401`.
+- **Container smoke**: builds the app and AI images, starts the full stack with Compose, and verifies `/`, `/actuator/health`, the AI `/health` endpoint, and that `/api/v1/accounts/me` returns `401`.
 
-Note: the `ai-service` is a placeholder (not started by the container image yet), so AI-specific CI tests are intentionally not configured.
+The AI service is a placeholder health endpoint only; it does not implement fraud detection yet, so AI-specific behavior is intentionally not tested.
 
 Enable branch protection on `main` and require the CI jobs you care about to pass before merge.
