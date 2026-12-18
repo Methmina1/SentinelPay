@@ -1,21 +1,25 @@
 package com.sentinelpay.backend.transfer.controller;
 
+import com.sentinelpay.backend.security.AuthenticatedUserPrincipal;
 import com.sentinelpay.backend.transfer.dto.TransferRequest;
 import com.sentinelpay.backend.transfer.dto.TransferResponse;
 import com.sentinelpay.backend.transfer.enums.TransferKind;
 import com.sentinelpay.backend.transfer.enums.TransferStatus;
 import com.sentinelpay.backend.transfer.service.TransferService;
+import com.sentinelpay.backend.user.enums.UserRole;
+import com.sentinelpay.backend.user.enums.UserStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 
-import java.security.Principal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +41,7 @@ class TransferControllerTests {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final UUID actor = UUID.randomUUID();
-    private final Principal principal = () -> actor.toString();
+    private final UsernamePasswordAuthenticationToken principal = auth(actor);
 
     @Test
     void createTransferUsesAuthenticatedPrincipalAndRequiresIdempotencyKey() throws Exception {
@@ -93,7 +97,7 @@ class TransferControllerTests {
     @Test
     void historyUsesAuthenticatedPrincipalAndRequestedPaging() throws Exception {
         when(transferService.getMyTransfers(eq(actor), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(java.util.List.of(), PageRequest.of(1, 10), 0));
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(1, 10), 0));
 
         mockMvc.perform(get("/api/transfers")
                         .principal(principal)
@@ -109,6 +113,11 @@ class TransferControllerTests {
     void missingPrincipalIsUnauthorized() throws Exception {
         mockMvc.perform(get("/api/transfers"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    private static UsernamePasswordAuthenticationToken auth(UUID userId) {
+        AuthenticatedUserPrincipal p = new AuthenticatedUserPrincipal(userId, "user@example.com", UserRole.CUSTOMER, UserStatus.ACTIVE);
+        return new UsernamePasswordAuthenticationToken(p, null, List.of());
     }
 
     private TransferResponse response(UUID id, UUID sender, UUID recipient) {
