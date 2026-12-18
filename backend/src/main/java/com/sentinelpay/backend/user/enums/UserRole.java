@@ -1,7 +1,7 @@
 package com.sentinelpay.backend.user.enums;
 
-public enum     UserRole {
+public enum UserRole {
     CUSTOMER,
-    ADMIN,
-    ANALYST
+    ANALYST,
+    ADMIN
 }

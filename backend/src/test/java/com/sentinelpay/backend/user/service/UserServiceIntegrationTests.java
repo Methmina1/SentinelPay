@@ -66,7 +66,7 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
         assertStatus(HttpStatus.BAD_REQUEST, () -> userService.createUser(email, ""));
         assertStatus(HttpStatus.BAD_REQUEST, () -> userService.createUser(email, null));
 
-        assertFalse(userRepository.findByEmail(email).isPresent());
+        assertFalse(userRepository.findByEmailIgnoreCase(email).isPresent());
     }
 
     @Test
@@ -108,3 +108,5 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
         assertEquals(expected, assertThrows(ResponseStatusException.class, action).getStatusCode());
     }
 }
+
+
