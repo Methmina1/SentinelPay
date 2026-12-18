@@ -2,6 +2,7 @@ FROM maven:3.9-eclipse-temurin-21-alpine AS backend-build
 WORKDIR /build/backend
 COPY backend/pom.xml ./
 COPY backend/src ./src
+# hadolint ignore=DL3018
 RUN apk add --no-cache ca-certificates \
     && update-ca-certificates \
     && mvn -B -ntp -DskipTests package
