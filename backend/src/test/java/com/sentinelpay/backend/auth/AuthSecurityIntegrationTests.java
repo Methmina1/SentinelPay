@@ -7,6 +7,7 @@ import com.sentinelpay.backend.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.UUID;
 
@@ -22,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.http.max-body-bytes=1024")
 @AutoConfigureMockMvc
 class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
 
@@ -30,6 +32,9 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     @Autowired UserRepository userRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JdbcTemplate jdbc;
+
+    @Value("${app.jwt.secret}")
+    String jwtSecret;
 
     private record Csrf(String token, Cookie cookie) {}
 
@@ -169,6 +174,8 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
         assertNotNull(csrf.cookie());
         assertEquals("XSRF-TOKEN", csrf.cookie().getName());
         assertFalse(csrf.token().isBlank());
+        assertEquals("Lax", csrf.cookie().getAttribute("SameSite"));
+        assertFalse(csrf.cookie().getSecure()); // local HTTP default; HTTPS deployments set APP_CSRF_COOKIE_SECURE=true
 
         // Missing CSRF token on state-changing endpoint -> 403
         mvc.perform(post("/api/auth/login")
@@ -372,6 +379,78 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void repeatedFailedLoginsAreRateLimited() throws Exception {
+        String email = uniqueEmail();
+        register(email, "Password123!");
+        Csrf csrf = csrf();
+
+        for (int i = 0; i < 5; i++) {
+            loginAttempt(csrf, email, "WrongPassword1!")
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.message").value("Invalid email or password"));
+        }
+
+        // A correct password is still rejected while this email/client combination is locked.
+        loginAttempt(csrf, email, "Password123!")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid email or password"));
+
+        Integer limited = jdbc.queryForObject(
+                "SELECT count(*) FROM audit_events WHERE event_type = 'AUTH_LOGIN_RATE_LIMITED'", Integer.class);
+        assertTrue(limited != null && limited >= 1);
+    }
+
+    @Test
+    void successfulLoginClearsFailedAttemptCounter() throws Exception {
+        String email = uniqueEmail();
+        register(email, "Password123!");
+        Csrf csrf = csrf();
+
+        for (int i = 0; i < 4; i++) {
+            loginAttempt(csrf, email, "WrongPassword1!").andExpect(status().isUnauthorized());
+        }
+        loginAttempt(csrf, email, "Password123!").andExpect(status().isOk());
+        for (int i = 0; i < 4; i++) {
+            loginAttempt(csrf, email, "WrongPassword1!").andExpect(status().isUnauthorized());
+        }
+        loginAttempt(csrf, email, "Password123!").andExpect(status().isOk());
+    }
+
+    @Test
+    void invalidJwtAttemptsAreAuditedWithoutLeakingDetails() throws Exception {
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer not-a-jwt"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Authentication required"));
+
+        Integer denied = jdbc.queryForObject(
+                "SELECT count(*) FROM audit_events WHERE event_type = 'AUTHN_DENIED' AND details LIKE '%reason=invalid_token%'",
+                Integer.class);
+        assertTrue(denied != null && denied >= 1);
+    }
+
+    @Test
+    void oversizedRequestBodyIsRejectedBeforeAuthentication() throws Exception {
+        Csrf csrf = csrf();
+        String oversizedPassword = "x".repeat(1500);
+
+        mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nobody@example.com\",\"password\":\"" + oversizedPassword + "\"}"))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.message").value("Request body exceeds the configured limit"));
+    }
+
+    private ResultActions loginAttempt(Csrf csrf, String email, String password) throws Exception {
+        return mvc.perform(post("/api/auth/login")
+                .cookie(csrf.cookie())
+                .header("X-XSRF-TOKEN", csrf.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"));
+    }
+
     private void register(String email, String password) throws Exception {
         Csrf csrf = csrf();
         mvc.perform(post("/api/auth/register")
@@ -409,7 +488,7 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
 
     private String expiredToken() {
         javax.crypto.SecretKey key = io.jsonwebtoken.security.Keys.hmacShaKeyFor(
-                "dev-only-sentinelpay-jwt-secret-change-me-32-bytes-min".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                jwtSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         java.time.Instant past = java.time.Instant.now().minusSeconds(3600);
         return io.jsonwebtoken.Jwts.builder()
                 .subject(UUID.randomUUID().toString())

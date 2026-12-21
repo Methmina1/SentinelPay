@@ -9,7 +9,7 @@ The root `docker-compose.yml` runs the full local stack:
 
 ## Setup
 
-1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `PGADMIN_PASSWORD`.
+1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`, `PGADMIN_PASSWORD` and `APP_JWT_SECRET` (generate one with `openssl rand -hex 32`; the backend refuses to start without it).
 2. Run from the repository root:
    ```sh
    docker compose up --build -d

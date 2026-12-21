@@ -161,6 +161,17 @@
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
 
+			<!-- Tests must never rely on a production/real JWT secret. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<environmentVariables>
+						<APP_JWT_SECRET>test-only-jwt-signing-secret-with-at-least-32-bytes</APP_JWT_SECRET>
+					</environmentVariables>
+				</configuration>
+			</plugin>
+
 			<!-- Code coverage report for CI -->
 			<plugin>
 				<groupId>org.jacoco</groupId>
