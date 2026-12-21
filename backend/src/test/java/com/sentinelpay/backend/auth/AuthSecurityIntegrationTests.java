@@ -4,6 +4,7 @@ import com.sentinelpay.backend.PostgresIntegrationTestSupport;
 import com.sentinelpay.backend.user.enums.UserRole;
 import com.sentinelpay.backend.user.enums.UserStatus;
 import com.sentinelpay.backend.user.repository.UserRepository;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -30,10 +31,15 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JdbcTemplate jdbc;
 
+    private record Csrf(String token, Cookie cookie) {}
+
     @Test
     void registerCreatesCustomerAndNeverReturnsPassword() throws Exception {
         String email = uniqueEmail();
+        Csrf csrf = csrf();
         mvc.perform(post("/api/auth/register")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email.toUpperCase() + "\",\"password\":\"Password123!\"}"))
                 .andExpect(status().isCreated())
@@ -52,7 +58,10 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     void duplicateEmailRejectedCaseInsensitively() throws Exception {
         String email = uniqueEmail();
         register(email, "Password123!");
+        Csrf csrf = csrf();
         mvc.perform(post("/api/auth/register")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email.toUpperCase() + "\",\"password\":\"Password123!\"}"))
                 .andExpect(status().isConflict());
@@ -61,7 +70,10 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     @Test
     void registerCannotAssignRoleOrAdmin() throws Exception {
         String email = uniqueEmail();
+        Csrf csrf = csrf();
         mvc.perform(post("/api/auth/register")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"Password123!\",\"role\":\"ADMIN\",\"status\":\"DISABLED\"}"))
                 .andExpect(status().isCreated())
@@ -77,8 +89,11 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     void loginSuccessReturnsTokenAndSafeUser() throws Exception {
         String email = uniqueEmail();
         register(email, "Password123!");
+        Csrf csrf = csrf();
 
         mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"Password123!\"}"))
                 .andExpect(status().isOk())
@@ -95,14 +110,19 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     void invalidCredentialsRejectedGenerically() throws Exception {
         String email = uniqueEmail();
         register(email, "Password123!");
+        Csrf csrf = csrf();
 
         mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"WrongPassword1!\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Invalid email or password"));
 
         mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"missing-" + email + "\",\"password\":\"WrongPassword1!\"}"))
                 .andExpect(status().isUnauthorized())
@@ -117,8 +137,11 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
 
         UUID userId = userRepository.findByEmailIgnoreCase(email).orElseThrow().getId();
         jdbc.update("UPDATE users SET status = 'DISABLED' WHERE id = ?", userId);
+        Csrf csrf = csrf();
 
         mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"Password123!\"}"))
                 .andExpect(status().isUnauthorized())
@@ -137,6 +160,36 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
 
         String expired = expiredToken();
         mvc.perform(get("/api/v1/accounts/me").header("Authorization", "Bearer " + expired))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void csrfProtectionRequiresTokenForUnsafeRequestsAndIssuesCookie() throws Exception {
+        Csrf csrf = csrf();
+        assertNotNull(csrf.cookie());
+        assertEquals("XSRF-TOKEN", csrf.cookie().getName());
+        assertFalse(csrf.token().isBlank());
+
+        // Missing CSRF token on state-changing endpoint -> 403
+        mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nobody@example.com\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isForbidden());
+
+        // Wrong CSRF token -> 403
+        mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", "wrong-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nobody@example.com\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isForbidden());
+
+        // Correct double-submit token allows request through (auth still enforced by endpoint logic)
+        mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nobody@example.com\",\"password\":\"Password123!\"}"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -160,10 +213,13 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
         register(emailB, "Password123!");
         String tokenA = loginAndGetToken(emailA, "Password123!");
         String tokenB = loginAndGetToken(emailB, "Password123!");
+        Csrf csrf = csrf();
 
         MvcResult created = mvc.perform(post("/api/v1/accounts")
                         .param("currency", "LKR")
-                        .header("Authorization", "Bearer " + tokenB))
+                        .header("Authorization", "Bearer " + tokenB)
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token()))
                 .andExpect(status().isCreated())
                 .andReturn();
         String body = created.getResponse().getContentAsString();
@@ -199,13 +255,18 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     void auditEventsRecordedForLoginAndDeniedAccess() throws Exception {
         String email = uniqueEmail();
         register(email, "Password123!");
+        Csrf csrf = csrf();
 
         mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"WrongPassword1!\"}"))
                 .andExpect(status().isUnauthorized());
 
         mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"Password123!\"}"))
                 .andExpect(status().isOk());
@@ -223,20 +284,38 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
     }
 
     private void register(String email, String password) throws Exception {
+        Csrf csrf = csrf();
         mvc.perform(post("/api/auth/register")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isCreated());
     }
 
     private String loginAndGetToken(String email, String password) throws Exception {
+        Csrf csrf = csrf();
         MvcResult result = mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isOk())
                 .andReturn();
         String body = result.getResponse().getContentAsString();
         return body.split("\"accessToken\":\"")[1].split("\"")[0];
+    }
+
+    private Csrf csrf() throws Exception {
+        MvcResult result = mvc.perform(get("/api/auth/csrf"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", not(emptyOrNullString())))
+                .andExpect(jsonPath("$.headerName").value("X-XSRF-TOKEN"))
+                .andReturn();
+        String body = result.getResponse().getContentAsString();
+        String token = body.split("\"token\":\"")[1].split("\"")[0];
+        Cookie cookie = result.getResponse().getCookie("XSRF-TOKEN");
+        return new Csrf(token, cookie);
     }
 
     private String expiredToken() {
@@ -255,7 +334,3 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
         return "auth-" + UUID.randomUUID() + "@example.com";
     }
 }
-
-
-
-
