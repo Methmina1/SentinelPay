@@ -1,0 +1,105 @@
+﻿name: Auto-merge to develop
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [develop]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-develop-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  wait-for-ci-and-merge:
+    name: Merge PR to develop when CI passes
+    if: github.event.pull_request.base.ref == 'develop' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for CI checks and merge
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pull_number = pr.number;
+            const headSha = pr.head.sha;
+            const requiredWorkflows = ['CI'];
+
+            const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const maxAttempts = 120; // ~60 minutes
+
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+              const current = await github.rest.pulls.get({ owner, repo, pull_number });
+              const currentPr = current.data;
+
+              if (currentPr.state !== 'open') {
+                core.info(`PR is ${currentPr.state}; nothing to merge.`);
+                return;
+              }
+              if (currentPr.draft) {
+                core.info('PR is draft; skipping auto-merge.');
+                return;
+              }
+              if (currentPr.base.ref !== 'develop') {
+                core.info(`PR base is ${currentPr.base.ref}; skipping.`);
+                return;
+              }
+              if (currentPr.head.sha !== headSha) {
+                core.info('PR head changed; a newer workflow run will handle it.');
+                return;
+              }
+              if (currentPr.mergeable_state === 'dirty') {
+                core.setFailed('PR has merge conflicts and cannot be auto-merged.');
+                return;
+              }
+
+              const runsResp = await github.rest.actions.listWorkflowRunsForRepo({
+                owner,
+                repo,
+                head_sha: headSha,
+                per_page: 100,
+              });
+
+              const runs = runsResp.data.workflow_runs || [];
+              const relevant = [];
+              for (const name of requiredWorkflows) {
+                const match = runs.find((r) => r.name === name);
+                if (match) relevant.push(match);
+              }
+
+              const missing = requiredWorkflows.filter((name) => !runs.find((r) => r.name === name));
+              if (missing.length > 0) {
+                core.info(`Waiting for workflow(s) to start: ${missing.join(', ')} (attempt ${attempt}/${maxAttempts})`);
+                await sleep(30000);
+                continue;
+              }
+
+              const pending = relevant.filter((r) => r.status !== 'completed');
+              if (pending.length > 0) {
+                core.info(`Waiting for: ${pending.map((r) => `${r.name}=${r.status}`).join(', ')} (attempt ${attempt}/${maxAttempts})`);
+                await sleep(30000);
+                continue;
+              }
+
+              const failed = relevant.filter((r) => r.conclusion !== 'success');
+              if (failed.length > 0) {
+                core.setFailed(`Required checks did not pass: ${failed.map((r) => `${r.name}=${r.conclusion}`).join(', ')}`);
+                return;
+              }
+
+              await github.rest.pulls.merge({
+                owner,
+                repo,
+                pull_number,
+                merge_method: 'merge',
+              });
+              core.info(`PR #${pull_number} merged into develop.`);
+              return;
+            }
+
+            core.setFailed('Timed out waiting for required CI checks to pass.');

@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   push:
     branches: [main]
   workflow_dispatch:
@@ -188,6 +188,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-test-password
           PGADMIN_PASSWORD: ci-test-password
+          APP_JWT_SECRET: ci-test-only-jwt-signing-secret-at-least-32-bytes
           APP_PORT: 18080
           POSTGRES_PORT: 15432
           AI_PORT: 18001

@@ -1,5 +1,6 @@
 package com.sentinelpay.backend.transfer.controller;
 
+import com.sentinelpay.backend.security.AuthenticatedUserPrincipal;
 import com.sentinelpay.backend.transfer.dto.TransferRequest;
 import com.sentinelpay.backend.transfer.dto.TransferResponse;
 import com.sentinelpay.backend.transfer.service.TransferService;
@@ -9,11 +10,11 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.security.Principal;
 import java.util.UUID;
 
 @Validated
@@ -30,12 +31,12 @@ public class TransferController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public TransferResponse createTransfer(
-            Principal principal,
+            Authentication authentication,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody TransferRequest request
     ) {
         return transferService.createWalletTransfer(
-                currentUserId(principal),
+                currentUserId(authentication),
                 request,
                 idempotencyKey
         );
@@ -43,39 +44,31 @@ public class TransferController {
 
     @GetMapping("/{transferId}")
     public TransferResponse getTransfer(
-            Principal principal,
+            Authentication authentication,
             @PathVariable UUID transferId
     ) {
-        return transferService.getTransferForUser(currentUserId(principal), transferId);
+        return transferService.getTransferForUser(currentUserId(authentication), transferId);
     }
 
     @GetMapping
     public Page<TransferResponse> getMyTransfers(
-            Principal principal,
+            Authentication authentication,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Positive int size
     ) {
         return transferService.getMyTransfers(
-                currentUserId(principal),
+                currentUserId(authentication),
                 PageRequest.of(page, size)
         );
     }
 
-    private UUID currentUserId(Principal principal) {
-        if (principal == null || principal.getName() == null) {
+    private UUID currentUserId(Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof AuthenticatedUserPrincipal principal)) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
-                    "Login required"
+                    "Authentication required"
             );
         }
-        try {
-            return UUID.fromString(principal.getName());
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Authentication principal must contain the user UUID",
-                    ex
-            );
-        }
+        return principal.getUserId();
     }
 }

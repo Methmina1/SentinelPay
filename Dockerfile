@@ -30,7 +30,5 @@ RUN chmod +x /usr/local/bin/sentinelpay-start \
     && mkdir -p /run/nginx
 
 EXPOSE 80
-HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:8080/actuator/health \
-    && wget -q -O /dev/null http://127.0.0.1/
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=3 CMD ["sh","-c","wget -q -O /dev/null http://127.0.0.1:8080/actuator/health && wget -q -O /dev/null http://127.0.0.1/"]
 ENTRYPOINT ["/usr/local/bin/sentinelpay-start"]

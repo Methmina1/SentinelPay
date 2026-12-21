@@ -47,6 +47,7 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-sentinelpay}
       DB_USERNAME: ${POSTGRES_USER:-sentinelpay}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env file}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in your .env file (at least 32 random bytes)}
     ports:
       - "${APP_PORT:-8080}:80"
     depends_on:
