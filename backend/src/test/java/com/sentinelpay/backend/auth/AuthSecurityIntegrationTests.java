@@ -283,6 +283,95 @@ class AuthSecurityIntegrationTests extends PostgresIntegrationTestSupport {
         assertTrue(denied != null && denied >= 1);
     }
 
+    @Test
+    void tamperedAndWronglySignedJwtRejected() throws Exception {
+        String email = uniqueEmail();
+        register(email, "Password123!");
+        String validToken = loginAndGetToken(email, "Password123!");
+
+        int last = validToken.length() - 1;
+        String tampered = validToken.substring(0, last) + (validToken.charAt(last) == 'A' ? 'B' : 'A');
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + tampered))
+                .andExpect(status().isUnauthorized());
+
+        javax.crypto.SecretKey otherKey = io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                "a-completely-different-signing-secret-32-bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String wronglySigned = io.jsonwebtoken.Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .issuedAt(java.util.Date.from(java.time.Instant.now()))
+                .expiration(java.util.Date.from(java.time.Instant.now().plusSeconds(3600)))
+                .signWith(otherKey)
+                .compact();
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + wronglySigned))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void analystCannotAccessAdminEndpoint() throws Exception {
+        String email = uniqueEmail();
+        jdbc.update(
+                "INSERT INTO users (email, password_hash, role, status) VALUES (?, ?, 'ANALYST', 'ACTIVE')",
+                email,
+                passwordEncoder.encode("Password123!")
+        );
+        Csrf csrf = csrf();
+        MvcResult result = mvc.perform(post("/api/auth/login")
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = result.getResponse().getContentAsString().split("\"accessToken\":\"")[1].split("\"")[0];
+
+        mvc.perform(get("/api/admin/ping").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unsafeAccountAndTransferRequestsRequireCsrf() throws Exception {
+        String email = uniqueEmail();
+        register(email, "Password123!");
+        String token = loginAndGetToken(email, "Password123!");
+        Csrf csrf = csrf();
+
+        MvcResult created = mvc.perform(post("/api/v1/accounts")
+                        .param("currency", "LKR")
+                        .header("Authorization", "Bearer " + token)
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token()))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String accountId = created.getResponse().getContentAsString().split("\"id\":\"")[1].split("\"")[0];
+
+        // Valid JWT alone is not enough: account creation without CSRF is rejected.
+        mvc.perform(post("/api/v1/accounts")
+                        .param("currency", "USD")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+
+        // Transfer creation without CSRF is rejected before any business processing.
+        String transferBody = "{\"senderAccountId\":\"" + accountId
+                + "\",\"recipientAccountId\":\"" + UUID.randomUUID()
+                + "\",\"amountMinor\":100}";
+        mvc.perform(post("/api/transfers")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody))
+                .andExpect(status().isForbidden());
+
+        // With a valid CSRF token the request passes CSRF validation and is rejected only by input validation.
+        mvc.perform(post("/api/transfers")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .header("Authorization", "Bearer " + token)
+                        .cookie(csrf.cookie())
+                        .header("X-XSRF-TOKEN", csrf.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
     private void register(String email, String password) throws Exception {
         Csrf csrf = csrf();
         mvc.perform(post("/api/auth/register")

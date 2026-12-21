@@ -1,6 +1,7 @@
 package com.sentinelpay.backend.user.service;
 
 import com.sentinelpay.backend.audit.AuditEventService;
+import com.sentinelpay.backend.security.AuthenticatedUserPrincipal;
 import com.sentinelpay.backend.security.JwtService;
 import com.sentinelpay.backend.user.dto.AuthResponse;
 import com.sentinelpay.backend.user.dto.LoginRequest;
@@ -11,6 +12,9 @@ import com.sentinelpay.backend.user.enums.UserStatus;
 import com.sentinelpay.backend.user.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -133,22 +137,42 @@ public class UserService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
     public void disableUser(UUID id) {
         User user = getUserById(id);
         if (user.getStatus() == UserStatus.DISABLED) {
             return;
         }
         user.disable();
+        recordStatusChange(id, "USER_DISABLED");
     }
 
     @Transactional
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     public void enableUser(UUID id) {
         User user = getUserById(id);
         if (user.getStatus() == UserStatus.ACTIVE) {
             return;
         }
         user.enable();
+        recordStatusChange(id, "USER_ENABLED");
+    }
+
+    /**
+     * Records an administrative status change without persisting credentials, tokens or secrets.
+     */
+    private void recordStatusChange(UUID targetUserId, String eventType) {
+        UUID actorUserId = null;
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof AuthenticatedUserPrincipal principal) {
+            actorUserId = principal.getUserId();
+        }
+        auditEventService.recordAuthEvent(
+                actorUserId,
+                eventType,
+                UUID.randomUUID(),
+                "targetUserId=" + targetUserId
+        );
     }
 
     // helper function
