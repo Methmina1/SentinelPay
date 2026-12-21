@@ -44,7 +44,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-                .csrf(csrf -> csrf.disable())
+                // Authentication is Bearer JWT only (no cookies/session auth) and SessionCreationPolicy.STATELESS is enforced, so CSRF tokens are not applicable.
+                .csrf(csrf -> csrf.disable()) // codeql[java/spring-disabled-csrf-protection] false positive: stateless bearer-token API, no cookie-based auth
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex
