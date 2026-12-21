@@ -6,6 +6,7 @@ import com.sentinelpay.backend.user.dto.LoginRequest;
 import com.sentinelpay.backend.user.dto.RegisterRequest;
 import com.sentinelpay.backend.user.dto.UserResponse;
 import com.sentinelpay.backend.user.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -38,8 +39,8 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
-        return userService.authenticate(request);
+    public AuthResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        return userService.authenticate(request, httpRequest.getRemoteAddr());
     }
 
     @GetMapping("/csrf")

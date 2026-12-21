@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
@@ -31,6 +34,9 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void createUserPersistsNormalizedEmailEncodedPasswordAndDefaults() {
@@ -85,6 +91,7 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void disableUserPersistsStatusAndIsIdempotent() {
         User created = userService.createUser(uniqueEmail(), "password");
 
@@ -96,8 +103,33 @@ class UserServiceIntegrationTests extends PostgresIntegrationTestSupport {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     void disableUserRejectsMissingId() {
         assertStatus(HttpStatus.NOT_FOUND, () -> userService.disableUser(UUID.randomUUID()));
+    }
+
+    @Test
+    @WithMockUser(roles = "CUSTOMER")
+    void nonAdminCannotDisableUsers() {
+        User created = userService.createUser(uniqueEmail(), "password");
+
+        assertThrows(AccessDeniedException.class, () -> userService.disableUser(created.getId()));
+
+        assertEquals(UserStatus.ACTIVE, userRepository.findById(created.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void statusChangeIsAudited() {
+        User created = userService.createUser(uniqueEmail(), "password");
+
+        userService.disableUser(created.getId());
+
+        assertTrue(jdbc.queryForObject(
+                "SELECT count(*) FROM audit_events WHERE event_type = 'USER_DISABLED' AND details = ?",
+                Integer.class,
+                "targetUserId=" + created.getId()
+        ) > 0);
     }
 
     private static String uniqueEmail() {

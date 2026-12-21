@@ -1,7 +1,9 @@
 package com.sentinelpay.backend.user.service;
 
 import com.sentinelpay.backend.audit.AuditEventService;
+import com.sentinelpay.backend.security.AuthenticatedUserPrincipal;
 import com.sentinelpay.backend.security.JwtService;
+import com.sentinelpay.backend.security.LoginAttemptGuard;
 import com.sentinelpay.backend.user.dto.AuthResponse;
 import com.sentinelpay.backend.user.dto.LoginRequest;
 import com.sentinelpay.backend.user.dto.RegisterRequest;
@@ -11,6 +13,9 @@ import com.sentinelpay.backend.user.enums.UserStatus;
 import com.sentinelpay.backend.user.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,17 +35,20 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuditEventService auditEventService;
+    private final LoginAttemptGuard loginAttemptGuard;
 
     public UserService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            AuditEventService auditEventService
+            AuditEventService auditEventService,
+            LoginAttemptGuard loginAttemptGuard
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.auditEventService = auditEventService;
+        this.loginAttemptGuard = loginAttemptGuard;
     }
 
     @Transactional(readOnly = true)
@@ -114,41 +122,75 @@ public class UserService {
 
     @Transactional
     public AuthResponse authenticate(LoginRequest request) {
+        return authenticate(request, null);
+    }
+
+    @Transactional
+    public AuthResponse authenticate(LoginRequest request, String clientAddress) {
         if (request == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Login request is required");
         }
         String normalizedEmail = normalizeEmail(request.email());
         String rawPassword = validatePasswordForLogin(request.password());
         UUID correlationId = UUID.randomUUID();
+        String attemptKey = normalizedEmail + "|" + (clientAddress == null ? "unknown" : clientAddress);
+
+        // The response stays generic so the endpoint cannot be used to enumerate accounts.
+        if (loginAttemptGuard.isBlocked(attemptKey)) {
+            auditEventService.recordAuthEvent(null, "AUTH_LOGIN_RATE_LIMITED", correlationId, "reason=too_many_attempts");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, INVALID_CREDENTIALS);
+        }
 
         User user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
         if (user == null || !passwordEncoder.matches(rawPassword, user.getPasswordHash()) || user.getStatus() != UserStatus.ACTIVE) {
+            loginAttemptGuard.recordFailure(attemptKey);
             auditEventService.recordAuthEvent(user == null ? null : user.getId(), "AUTH_LOGIN_FAILED", correlationId, "reason=invalid_credentials");
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, INVALID_CREDENTIALS);
         }
 
+        loginAttemptGuard.recordSuccess(attemptKey);
         String token = jwtService.generateAccessToken(user);
         auditEventService.recordAuthEvent(user.getId(), "AUTH_LOGIN_SUCCESS", correlationId, "result=success");
         return AuthResponse.bearer(token, jwtService.getExpirationSeconds(), UserResponse.from(user));
     }
 
     @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
     public void disableUser(UUID id) {
         User user = getUserById(id);
         if (user.getStatus() == UserStatus.DISABLED) {
             return;
         }
         user.disable();
+        recordStatusChange(id, "USER_DISABLED");
     }
 
     @Transactional
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     public void enableUser(UUID id) {
         User user = getUserById(id);
         if (user.getStatus() == UserStatus.ACTIVE) {
             return;
         }
         user.enable();
+        recordStatusChange(id, "USER_ENABLED");
+    }
+
+    /**
+     * Records an administrative status change without persisting credentials, tokens or secrets.
+     */
+    private void recordStatusChange(UUID targetUserId, String eventType) {
+        UUID actorUserId = null;
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof AuthenticatedUserPrincipal principal) {
+            actorUserId = principal.getUserId();
+        }
+        auditEventService.recordAuthEvent(
+                actorUserId,
+                eventType,
+                UUID.randomUUID(),
+                "targetUserId=" + targetUserId
+        );
     }
 
     // helper function

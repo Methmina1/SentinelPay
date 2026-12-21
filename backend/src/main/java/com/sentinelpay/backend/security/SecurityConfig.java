@@ -28,13 +28,17 @@ public class SecurityConfig {
     private final RestAccessDeniedHandler accessDeniedHandler;
     private final CsrfCookieFilter csrfCookieFilter;
     private final List<String> allowedOrigins;
+    private final boolean csrfCookieSecure;
+    private final String csrfCookieSameSite;
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler,
             CsrfCookieFilter csrfCookieFilter,
-            @Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOrigins
+            @Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOrigins,
+            @Value("${app.csrf.cookie-secure:false}") boolean csrfCookieSecure,
+            @Value("${app.csrf.cookie-same-site:Lax}") String csrfCookieSameSite
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.authenticationEntryPoint = authenticationEntryPoint;
@@ -44,11 +48,16 @@ public class SecurityConfig {
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .collect(Collectors.toList());
+        this.csrfCookieSecure = csrfCookieSecure;
+        this.csrfCookieSameSite = csrfCookieSameSite;
     }
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfTokenRepository.setCookieCustomizer(cookie -> cookie
+                .secure(csrfCookieSecure)
+                .sameSite(csrfCookieSameSite));
         CsrfTokenRequestAttributeHandler csrfRequestHandler = new CsrfTokenRequestAttributeHandler();
         csrfRequestHandler.setCsrfRequestAttributeName(null);
 

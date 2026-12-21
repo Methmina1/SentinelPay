@@ -1,5 +1,6 @@
 package com.sentinelpay.backend.security;
 
+import com.sentinelpay.backend.audit.AuditEventService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,7 +12,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.util.List;
@@ -23,15 +23,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final CustomUserDetailsService userDetailsService;
     private final SecurityErrorWriter errorWriter;
+    private final AuditEventService auditEventService;
+    private final SecurityAuditThrottle auditThrottle;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
             CustomUserDetailsService userDetailsService,
-            SecurityErrorWriter errorWriter
+            SecurityErrorWriter errorWriter,
+            AuditEventService auditEventService,
+            SecurityAuditThrottle auditThrottle
     ) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
         this.errorWriter = errorWriter;
+        this.auditEventService = auditEventService;
+        this.auditThrottle = auditThrottle;
     }
 
     @Override
@@ -68,12 +74,43 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             SecurityContextHolder.getContext().setAuthentication(authentication);
             filterChain.doFilter(request, response);
-        } catch (ResponseStatusException ex) {
-            SecurityContextHolder.clearContext();
-            errorWriter.write(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Authentication required");
         } catch (RuntimeException ex) {
-            SecurityContextHolder.clearContext();
-            errorWriter.write(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Authentication required");
+            // Invalid signature, expiry, subject or disabled/unknown user — all map to the same safe 401.
+            rejectInvalidToken(request, response);
+        }
+    }
+
+    private void rejectInvalidToken(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        SecurityContextHolder.clearContext();
+        recordInvalidToken(request);
+        errorWriter.write(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Authentication required");
+    }
+
+    private void recordInvalidToken(HttpServletRequest request) {
+        if (!auditThrottle.allow("invalid-jwt:" + request.getRemoteAddr())) {
+            return;
+        }
+        UUID correlationId = null;
+        String header = request.getHeader("X-Correlation-Id");
+        if (header != null && !header.isBlank()) {
+            try {
+                correlationId = UUID.fromString(header.trim());
+            } catch (IllegalArgumentException ignored) {
+                // Fall back to a generated identifier.
+            }
+        }
+        String details = "path=" + request.getRequestURI()
+                + ";method=" + request.getMethod()
+                + ";reason=invalid_token";
+        try {
+            auditEventService.recordAuthEvent(
+                    null,
+                    "AUTHN_DENIED",
+                    correlationId == null ? UUID.randomUUID() : correlationId,
+                    details
+            );
+        } catch (RuntimeException ignored) {
+            // Do not block the security response on audit persistence failures.
         }
     }
 }
