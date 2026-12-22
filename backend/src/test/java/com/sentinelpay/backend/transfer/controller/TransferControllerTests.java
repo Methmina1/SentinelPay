@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.http.HttpStatus;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -49,7 +50,8 @@ class TransferControllerTests {
         UUID recipient = UUID.randomUUID();
         TransferResponse response = response(UUID.randomUUID(), sender, recipient);
         when(transferService.createWalletTransfer(
-                eq(actor), any(TransferRequest.class), eq("key-1"))).thenReturn(response);
+                eq(actor), any(TransferRequest.class), eq("key-1")))
+                .thenReturn(new TransferService.TransferCommandResult(response, HttpStatus.CREATED));
 
         String body = objectMapper.writeValueAsString(
                 new TransferRequest(sender, recipient, 400));
@@ -65,6 +67,27 @@ class TransferControllerTests {
 
         verify(transferService).createWalletTransfer(
                 eq(actor), any(TransferRequest.class), eq("key-1"));
+    }
+
+    @Test
+    void blockedTransferReturnsSafe422Body() throws Exception {
+        UUID sender = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        TransferResponse response = new TransferResponse(
+                UUID.randomUUID(), sender, recipient, 400, "USD",
+                TransferKind.WALLET_TRANSFER, TransferStatus.BLOCKED, Instant.now(), null);
+        when(transferService.createWalletTransfer(eq(actor), any(TransferRequest.class), eq("block-key")))
+                .thenReturn(new TransferService.TransferCommandResult(response, HttpStatus.UNPROCESSABLE_CONTENT));
+
+        mockMvc.perform(post("/api/transfers")
+                        .principal(principal)
+                        .header("Idempotency-Key", "block-key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new TransferRequest(sender, recipient, 400))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.status").value("BLOCKED"))
+                .andExpect(jsonPath("$.score").doesNotExist())
+                .andExpect(jsonPath("$.factors").doesNotExist());
     }
 
     @Test

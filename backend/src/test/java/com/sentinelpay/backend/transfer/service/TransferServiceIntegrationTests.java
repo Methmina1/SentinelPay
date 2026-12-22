@@ -55,9 +55,11 @@ class TransferServiceIntegrationTests extends PostgresIntegrationTestSupport {
         credit(system, sender, 10_000);
         String key = "transfer-" + UUID.randomUUID();
 
-        TransferResponse response = transferService.createWalletTransfer(
+        TransferService.TransferCommandResult result = transferService.createWalletTransfer(
                 actor, request(sender, recipient, 2_500), key);
 
+        TransferResponse response = result.response();
+        assertEquals(HttpStatus.CREATED, result.httpStatus());
         assertEquals(TransferStatus.COMPLETED, response.status());
         assertEquals(TransferKind.WALLET_TRANSFER, response.transferKind());
         assertEquals(currency, response.currencyCode());
@@ -229,8 +231,10 @@ class TransferServiceIntegrationTests extends PostgresIntegrationTestSupport {
         String key = "transfer-" + UUID.randomUUID();
         TransferRequest request = request(sender, recipient, 400);
 
-        TransferResponse first = transferService.createWalletTransfer(actor, request, key);
-        TransferResponse replay = transferService.createWalletTransfer(actor, request, key);
+        TransferService.TransferCommandResult firstResult = transferService.createWalletTransfer(actor, request, key);
+        TransferService.TransferCommandResult replayResult = transferService.createWalletTransfer(actor, request, key);
+        TransferResponse first = firstResult.response();
+        TransferResponse replay = replayResult.response();
 
         assertEquals(first.id(), replay.id());
         assertEquals(TransferStatus.COMPLETED, replay.status());
@@ -253,8 +257,9 @@ class TransferServiceIntegrationTests extends PostgresIntegrationTestSupport {
         credit(system, sender, 1_000);
         String key = "transfer-" + UUID.randomUUID();
 
-        TransferResponse first = transferService.createWalletTransfer(
+        TransferService.TransferCommandResult firstResult = transferService.createWalletTransfer(
                 actor, request(sender, recipient, 100), key);
+        TransferResponse first = firstResult.response();
 
         assertStatus(HttpStatus.CONFLICT, () -> transferService.createWalletTransfer(
                 actor, request(sender, recipient, 200), key));
@@ -278,11 +283,12 @@ class TransferServiceIntegrationTests extends PostgresIntegrationTestSupport {
         UUID recipient = customerAccount(recipientOwner, currency);
         credit(system, sender, 1_000);
 
-        TransferResponse created = transferService.createWalletTransfer(
+        TransferService.TransferCommandResult createdResult = transferService.createWalletTransfer(
                 actor,
                 request(sender, recipient, 100),
                 "transfer-" + UUID.randomUUID()
         );
+        TransferResponse created = createdResult.response();
 
         assertEquals(created.id(),
                 transferService.getTransferForUser(actor, created.id()).id());
@@ -309,21 +315,24 @@ class TransferServiceIntegrationTests extends PostgresIntegrationTestSupport {
         credit(system, sender, 1_000);
         credit(system, outsiderSender, 1_000);
 
-        TransferResponse mine1 = transferService.createWalletTransfer(
+        TransferService.TransferCommandResult mine1Result = transferService.createWalletTransfer(
                 actor,
                 request(sender, firstRecipient, 100),
                 "transfer-" + UUID.randomUUID()
         );
-        TransferResponse mine2 = transferService.createWalletTransfer(
+        TransferService.TransferCommandResult mine2Result = transferService.createWalletTransfer(
                 actor,
                 request(sender, secondRecipient, 100),
                 "transfer-" + UUID.randomUUID()
         );
-        TransferResponse other = transferService.createWalletTransfer(
+        TransferService.TransferCommandResult otherResult = transferService.createWalletTransfer(
                 outsider,
                 request(outsiderSender, outsiderRecipient, 100),
                 "transfer-" + UUID.randomUUID()
         );
+        TransferResponse mine1 = mine1Result.response();
+        TransferResponse mine2 = mine2Result.response();
+        TransferResponse other = otherResult.response();
 
         Page<TransferResponse> page = transferService.getMyTransfers(
                 actor, org.springframework.data.domain.PageRequest.of(0, 100));
@@ -379,8 +388,12 @@ class TransferServiceIntegrationTests extends PostgresIntegrationTestSupport {
             int successes = 0;
             int conflicts = 0;
             for (Object result : List.of(firstResult, secondResult)) {
-                if (result instanceof TransferResponse) {
+                if (result instanceof TransferService.TransferCommandResult command) {
                     successes++;
+                    assertTrue(command.response().status() == TransferStatus.COMPLETED
+                            || command.response().status() == TransferStatus.PENDING_VERIFICATION
+                            || command.response().status() == TransferStatus.PENDING_REVIEW
+                            || command.response().status() == TransferStatus.BLOCKED);
                 } else if (result instanceof ResponseStatusException ex
                         && ex.getStatusCode() == HttpStatus.CONFLICT) {
                     conflicts++;
