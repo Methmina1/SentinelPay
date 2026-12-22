@@ -92,17 +92,35 @@ public class Transfer {
     }
 
     public void markCompleted(Instant completedAt) {
-        if (status != TransferStatus.REQUESTED) {
-            throw new IllegalStateException(
-                    "Only a requested transfer can be marked completed"
-            );
-        }
+        requireRequested("completed");
         if (completedAt == null) {
             throw new IllegalArgumentException("Completion time is required");
         }
-
         this.status = TransferStatus.COMPLETED;
         this.completedAt = completedAt;
+    }
+
+    public void markPendingVerification() {
+        requireRequested("pending verification");
+        this.status = TransferStatus.PENDING_VERIFICATION;
+    }
+
+    public void markPendingReview() {
+        requireRequested("pending review");
+        this.status = TransferStatus.PENDING_REVIEW;
+    }
+
+    public void markBlocked() {
+        requireRequested("blocked");
+        this.status = TransferStatus.BLOCKED;
+    }
+
+    private void requireRequested(String target) {
+        if (status != TransferStatus.REQUESTED) {
+            throw new IllegalStateException(
+                    "Only a requested transfer can be marked " + target
+            );
+        }
     }
 
     public UUID getId() {

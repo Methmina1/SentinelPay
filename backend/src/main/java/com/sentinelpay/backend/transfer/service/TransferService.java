@@ -4,6 +4,12 @@ import com.sentinelpay.backend.account.entity.Account;
 import com.sentinelpay.backend.account.repository.AccountBalanceRepository;
 import com.sentinelpay.backend.account.repository.AccountRepository;
 import com.sentinelpay.backend.ledger.services.LedgerService;
+import com.sentinelpay.backend.risk.entity.AccountHold;
+import com.sentinelpay.backend.risk.entity.ReviewCase;
+import com.sentinelpay.backend.risk.model.RiskEvaluationResult;
+import com.sentinelpay.backend.risk.repository.AccountHoldRepository;
+import com.sentinelpay.backend.risk.repository.ReviewCaseRepository;
+import com.sentinelpay.backend.risk.service.RiskAssessmentService;
 import com.sentinelpay.backend.transfer.dto.TransferRequest;
 import com.sentinelpay.backend.transfer.dto.TransferResponse;
 import com.sentinelpay.backend.transfer.entity.Transfer;
@@ -49,6 +55,9 @@ public class TransferService {
     private final AccountBalanceRepository accountBalanceRepository;
     private final LedgerService ledgerService;
     private final IdempotencyKeyRepository idempotencyKeyRepository;
+    private final RiskAssessmentService riskAssessmentService;
+    private final AccountHoldRepository accountHoldRepository;
+    private final ReviewCaseRepository reviewCaseRepository;
     private final UserService userService;
     private final ObjectMapper objectMapper;
 
@@ -58,6 +67,9 @@ public class TransferService {
             AccountBalanceRepository accountBalanceRepository,
             LedgerService ledgerService,
             IdempotencyKeyRepository idempotencyKeyRepository,
+            RiskAssessmentService riskAssessmentService,
+            AccountHoldRepository accountHoldRepository,
+            ReviewCaseRepository reviewCaseRepository,
             UserService userService,
             ObjectMapper objectMapper
     ) {
@@ -66,12 +78,18 @@ public class TransferService {
         this.accountBalanceRepository = accountBalanceRepository;
         this.ledgerService = ledgerService;
         this.idempotencyKeyRepository = idempotencyKeyRepository;
+        this.riskAssessmentService = riskAssessmentService;
+        this.accountHoldRepository = accountHoldRepository;
+        this.reviewCaseRepository = reviewCaseRepository;
         this.userService = userService;
         this.objectMapper = objectMapper;
     }
 
+    public record TransferCommandResult(TransferResponse response, HttpStatus httpStatus) {
+    }
+
     @Transactional
-    public TransferResponse createWalletTransfer(
+    public TransferCommandResult createWalletTransfer(
             UUID actorUserId,
             TransferRequest request,
             String idempotencyKey
@@ -113,7 +131,13 @@ public class TransferService {
         validateCurrencyMatch(sender, recipient);
         validateAccountOwners(actor, recipient);
 
-        validateSufficientBalance(sender, request.amountMinor());
+        long availableBeforeDecision = availableBalanceMinor(sender);
+        if (availableBeforeDecision < request.amountMinor()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Insufficient available balance"
+            );
+        }
 
         Transfer transfer = transferRepository.saveAndFlush(
                 Transfer.createWalletTransfer(
@@ -123,28 +147,26 @@ public class TransferService {
                 )
         );
 
-        ledgerService.postOriginalTransfer(
-                transfer.getId(),
-                sender.getId(),
-                recipient.getId(),
-                request.amountMinor()
+        RiskEvaluationResult risk = riskAssessmentService.assess(
+                transfer,
+                sender.getCurrencyCode(),
+                availableBeforeDecision,
+                actorUserId,
+                transfer.getId()
         );
 
-        transfer.markCompleted(Instant.now());
-        transfer = transferRepository.saveAndFlush(transfer);
-
-        TransferResponse response = mapToResponse(transfer, sender.getCurrencyCode());
+        TransferCommandResult result = applyDecision(transfer, sender, request.amountMinor(), risk);
 
         idempotencyKeyRepository.markCompleted(
                 actorUserId,
                 OPERATION_CREATE_TRANSFER,
                 idempotencyKey,
                 transfer.getId(),
-                HttpStatus.CREATED.value(),
-                serialize(response)
+                result.httpStatus().value(),
+                serialize(result.response())
         );
 
-        return response;
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -258,7 +280,7 @@ public class TransferService {
         }
     }
 
-    private TransferResponse handleExistingIdempotencyRecord(
+    private TransferCommandResult handleExistingIdempotencyRecord(
             UUID actorUserId,
             String idempotencyKey,
             String requestHash
@@ -293,7 +315,11 @@ public class TransferService {
                         "Idempotency key references a missing transfer"
                 ));
 
-        return mapToResponse(original, currencyFor(original));
+        TransferResponse response = deserializeOrMap(existing, original);
+        HttpStatus status = existing.httpStatus() == null
+                ? HttpStatus.CREATED
+                : HttpStatus.valueOf(existing.httpStatus());
+        return new TransferCommandResult(response, status);
     }
 
     private User requireCustomerActor(UUID actorUserId) {
@@ -374,21 +400,60 @@ public class TransferService {
         }
     }
 
-    private void validateSufficientBalance(Account sender, long amountMinor) {
+    private long availableBalanceMinor(Account sender) {
         AccountBalanceRepository.BalanceRow balance = accountBalanceRepository
                 .findBalanceByAccountId(sender.getId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Sender balance not found"
                 ));
-
-        Long availableMinor = balance.getAvailableMinor();
-        if (availableMinor == null || availableMinor < amountMinor) {
+        if (balance.getAvailableMinor() == null) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Insufficient available balance"
+                    "Sender available balance is unavailable"
             );
         }
+        return balance.getAvailableMinor();
+    }
+
+    private TransferCommandResult applyDecision(
+            Transfer transfer,
+            Account sender,
+            long amountMinor,
+            RiskEvaluationResult risk
+    ) {
+        HttpStatus status;
+        switch (risk.decision()) {
+            case ALLOW -> {
+                ledgerService.postOriginalTransfer(
+                        transfer.getId(),
+                        transfer.getSenderAccountId(),
+                        transfer.getRecipientAccountId(),
+                        amountMinor
+                );
+                transfer.markCompleted(Instant.now());
+                status = HttpStatus.CREATED;
+            }
+            case STEP_UP -> {
+                transfer.markPendingVerification();
+                accountHoldRepository.save(AccountHold.active(transfer.getId(), Instant.now()));
+                status = HttpStatus.ACCEPTED;
+            }
+            case HOLD -> {
+                transfer.markPendingReview();
+                accountHoldRepository.save(AccountHold.active(transfer.getId(), Instant.now()));
+                reviewCaseRepository.save(ReviewCase.open(transfer.getId(), Instant.now()));
+                status = HttpStatus.ACCEPTED;
+            }
+            case BLOCK -> {
+                transfer.markBlocked();
+                status = HttpStatus.UNPROCESSABLE_CONTENT;
+            }
+            default -> throw new IllegalStateException("Unsupported risk decision: " + risk.decision());
+        }
+
+        transfer = transferRepository.saveAndFlush(transfer);
+        return new TransferCommandResult(mapToResponse(transfer, sender.getCurrencyCode()), status);
     }
 
     private PageRequest safePageRequest(Pageable pageable) {
@@ -412,6 +477,17 @@ public class TransferService {
 
     private TransferResponse mapToResponse(Transfer transfer, String currencyCode) {
         return TransferResponse.from(transfer, currencyCode);
+    }
+
+    private TransferResponse deserializeOrMap(IdempotencyKeyRepository.IdempotencyRecord record, Transfer transfer) {
+        if (record.responseBody() != null && !record.responseBody().isBlank()) {
+            try {
+                return objectMapper.readValue(record.responseBody(), TransferResponse.class);
+            } catch (JacksonException ignored) {
+                // Fall back to the durable transfer row if an older/stale payload is unreadable.
+            }
+        }
+        return mapToResponse(transfer, currencyFor(transfer));
     }
 
     private String serialize(TransferResponse response) {

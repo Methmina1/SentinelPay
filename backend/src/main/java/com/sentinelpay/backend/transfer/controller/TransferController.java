@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -29,17 +30,17 @@ public class TransferController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public TransferResponse createTransfer(
+    public ResponseEntity<TransferResponse> createTransfer(
             Authentication authentication,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody TransferRequest request
     ) {
-        return transferService.createWalletTransfer(
+        TransferService.TransferCommandResult result = transferService.createWalletTransfer(
                 currentUserId(authentication),
                 request,
                 idempotencyKey
         );
+        return ResponseEntity.status(result.httpStatus()).body(result.response());
     }
 
     @GetMapping("/{transferId}")

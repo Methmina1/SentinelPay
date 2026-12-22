@@ -29,5 +29,33 @@ public class AuditEventService {
                         .addValue("details", details)
         );
     }
+
+    /**
+     * Records a financial decision event inside the caller's transaction so the
+     * audit row commits or rolls back together with the transfer to which it
+     * refers. {@code case_id} is deliberately left NULL: the schema forbids a
+     * row carrying both a case and a transfer reference.
+     */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void recordTransferEvent(
+            UUID actorUserId,
+            UUID transferId,
+            String eventType,
+            UUID correlationId,
+            String details
+    ) {
+        jdbc.update(
+                """
+                INSERT INTO audit_events (actor_user_id, transfer_id, event_type, correlation_id, details)
+                VALUES (:actorUserId, :transferId, :eventType, :correlationId, :details)
+                """,
+                new MapSqlParameterSource()
+                        .addValue("actorUserId", actorUserId)
+                        .addValue("transferId", transferId)
+                        .addValue("eventType", eventType)
+                        .addValue("correlationId", correlationId)
+                        .addValue("details", details)
+        );
+    }
 }
 
