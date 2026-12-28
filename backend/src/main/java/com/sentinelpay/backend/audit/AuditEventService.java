@@ -57,5 +57,32 @@ public class AuditEventService {
                         .addValue("details", details)
         );
     }
+
+    /**
+     * Records a case-scoped event in the caller's transaction. {@code transfer_id}
+     * is deliberately left NULL because ck_audit_subject_xor forbids carrying both
+     * a case and its implied transfer reference; the transfer ID belongs in details.
+     */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void recordCaseEvent(
+            UUID actorUserId,
+            UUID caseId,
+            String eventType,
+            UUID correlationId,
+            String details
+    ) {
+        jdbc.update(
+                """
+                INSERT INTO audit_events (actor_user_id, case_id, event_type, correlation_id, details)
+                VALUES (:actorUserId, :caseId, :eventType, :correlationId, :details)
+                """,
+                new MapSqlParameterSource()
+                        .addValue("actorUserId", actorUserId)
+                        .addValue("caseId", caseId)
+                        .addValue("eventType", eventType)
+                        .addValue("correlationId", correlationId)
+                        .addValue("details", details)
+        );
+    }
 }
 
