@@ -153,7 +153,25 @@ jobs:
       - name: Build Java application
         if: matrix.language == 'java-kotlin'
         working-directory: backend
-        run: mvn -B -ntp -DskipTests package
+        shell: bash
+        run: |
+          set -euo pipefail
+          attempt=1
+          max_attempts=3
+          while true; do
+            if mvn -B -ntp -DskipTests \
+              -Dmaven.wagon.http.retryHandler.count=5 \
+              -Daether.connector.http.retryHandler.count=5 \
+              package; then
+              break
+            fi
+            if (( attempt >= max_attempts )); then
+              exit 1
+            fi
+            echo "Maven build failed (attempt ${attempt}/${max_attempts}); retrying in 10s..."
+            attempt=$((attempt + 1))
+            sleep 10
+          done
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
