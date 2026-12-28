@@ -115,6 +115,29 @@ public class Transfer {
         this.status = TransferStatus.BLOCKED;
     }
 
+    /** Completes a transfer that was held for analyst approval. */
+    public void markApproved(Instant completedAt) {
+        if (status != TransferStatus.PENDING_REVIEW) {
+            throw new IllegalStateException("Only a pending review transfer can be approved");
+        }
+        if (completedAt == null) {
+            throw new IllegalArgumentException("Completion time is required");
+        }
+        this.status = TransferStatus.COMPLETED;
+        this.completedAt = completedAt;
+    }
+
+    /**
+     * Rejects a transfer held for manual review. The schema's ck_transfer_completion
+     * requires completed_at to remain NULL for every non-settled status, including REJECTED.
+     */
+    public void markRejected() {
+        if (status != TransferStatus.PENDING_REVIEW) {
+            throw new IllegalStateException("Only a pending review transfer can be rejected");
+        }
+        this.status = TransferStatus.REJECTED;
+    }
+
     private void requireRequested(String target) {
         if (status != TransferStatus.REQUESTED) {
             throw new IllegalStateException(

@@ -53,6 +53,27 @@ public class AccountHold {
         return new AccountHold(transferId, AccountHoldStatus.ACTIVE, createdAt, null);
     }
 
+    /** Captures an ACTIVE hold when the held transfer settles. */
+    public void capture(Instant closedAt) {
+        close(AccountHoldStatus.CAPTURED, closedAt);
+    }
+
+    /** Releases an ACTIVE hold when the held transfer is rejected. */
+    public void release(Instant closedAt) {
+        close(AccountHoldStatus.RELEASED, closedAt);
+    }
+
+    private void close(AccountHoldStatus target, Instant closedAt) {
+        if (status != AccountHoldStatus.ACTIVE) {
+            throw new IllegalStateException("Only an active hold can be closed");
+        }
+        if (closedAt == null) {
+            throw new IllegalArgumentException("Hold close time is required");
+        }
+        this.status = target;
+        this.closedAt = closedAt;
+    }
+
     public UUID getId() {
         return id;
     }
