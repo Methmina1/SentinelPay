@@ -79,7 +79,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers("/api/analyst/**").hasAnyRole("ANALYST", "ADMIN")
+                        .requestMatchers("/api/analyst/**", "/api/reviews/**").hasAnyRole("ANALYST", "ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/accounts/**", "/api/transfers/**", "/api/auth/me").authenticated()
                         .anyRequest().authenticated()

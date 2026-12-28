@@ -62,6 +62,44 @@ public class ReviewCase {
         return new ReviewCase(transferId, ReviewCaseStatus.OPEN, null, null, createdAt, null);
     }
 
+    /** Assigns an OPEN case to an authorized analyst. */
+    public void assignTo(UUID analystUserId) {
+        requireOpen("assigned");
+        this.assignedUserId = Objects.requireNonNull(analystUserId, "Analyst user ID is required");
+    }
+
+    /** Records an approval decision on an OPEN case. */
+    public void approve(UUID analystUserId, String resolutionNote, Instant resolvedAt) {
+        resolve(ReviewCaseStatus.APPROVED, analystUserId, resolutionNote, resolvedAt);
+    }
+
+    /** Records a rejection decision on an OPEN case. */
+    public void reject(UUID analystUserId, String resolutionNote, Instant resolvedAt) {
+        resolve(ReviewCaseStatus.REJECTED, analystUserId, resolutionNote, resolvedAt);
+    }
+
+    private void resolve(
+            ReviewCaseStatus target,
+            UUID analystUserId,
+            String resolutionNote,
+            Instant resolvedAt
+    ) {
+        requireOpen("resolved");
+        if (analystUserId == null || resolutionNote == null || resolutionNote.isBlank() || resolvedAt == null) {
+            throw new IllegalArgumentException("Reviewer, resolution note and resolution time are required");
+        }
+        this.status = target;
+        this.assignedUserId = analystUserId;
+        this.resolutionNote = resolutionNote;
+        this.resolvedAt = resolvedAt;
+    }
+
+    private void requireOpen(String action) {
+        if (status != ReviewCaseStatus.OPEN) {
+            throw new IllegalStateException("Only an open case can be " + action);
+        }
+    }
+
     public UUID getId() {
         return id;
     }
